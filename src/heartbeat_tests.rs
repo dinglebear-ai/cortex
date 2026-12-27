@@ -670,9 +670,9 @@ async fn macos_release_availability_negative_caches_missing_checksum() {
 // that value is out of scope here (see `db/pool.rs`). Waiting it out would
 // make every case below multi-second, so they point a *second* pool with a
 // short `connection_timeout` at the same already-migrated database file.
-// `heartbeat.rs` derives its per-attempt acquisition budget from
+// `heartbeat.rs` derives its acquisition budget from
 // `DbPool::connection_timeout`, so the short-timeout pool drives the exact
-// production retry logic on a compressed clock.
+// production wait logic on a compressed clock.
 //
 // Deliberately not compressed further: `cargo test` runs these alongside the
 // rest of the suite, and the holder threads below release on a wall clock. The
@@ -738,6 +738,27 @@ fn hold_only_connection(
     (holder, release_tx)
 }
 
+#[test]
+#[serial]
+fn heartbeat_keeps_its_turn_when_another_request_arrives_during_contention() {
+    let dir = tempfile::tempdir().unwrap();
+    let pool = short_timeout_pool(&dir.path().join("turn.db"), TEST_POOL_TIMEOUT);
+    let (holder, _release) = hold_only_connection(Arc::clone(&pool), TEST_POOL_TIMEOUT * 2);
+    let later_pool = Arc::clone(&pool);
+    let (done, wait) = std::sync::mpsc::channel();
+    let later = std::thread::spawn(move || {
+        std::thread::sleep(TEST_POOL_TIMEOUT / 2);
+        let _writer = crate::db::try_write_conn_for(&later_pool, Duration::from_secs(3)).unwrap();
+        let _ = wait.recv_timeout(Duration::from_secs(2));
+    });
+    // The first waiter must keep its place beyond the old per-attempt timeout.
+    let result = acquire_write_conn(&pool);
+    let _ = done.send(());
+    drop(result.expect("the later writer must not overtake the heartbeat"));
+    holder.join().unwrap();
+    later.join().unwrap();
+}
+
 /// Sustained contention must answer honestly: 503 `busy` ("try again"), not
 /// 500 `internal_error` ("the server is broken"). Pre-fix this was a single
 /// unretried `pool.get()` whose r2d2 timeout fell through to the handler's
@@ -775,7 +796,7 @@ async fn heartbeat_returns_busy_when_pool_contention_outlasts_the_retry_budget()
     );
 }
 
-/// Contention shorter than the retry budget but longer than one attempt must
+/// Contention shorter than the wait budget but longer than the pool timeout must
 /// still be accepted. Pre-fix the single attempt expired at the pool's
 /// `connection_timeout` and the heartbeat was lost to a 500.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -784,8 +805,7 @@ async fn heartbeat_recovers_from_contention_shorter_than_the_retry_budget() {
     let dir = tempfile::tempdir().unwrap();
     let (app, pool) = contention_app(&dir);
 
-    // Outlasts a single attempt (one `TEST_POOL_TIMEOUT`) but sits well inside
-    // the three-attempt budget, leaving the last attempt as slack for jitter.
+    // Outlasts the pool timeout but stays well inside the request budget.
     let hold = TEST_POOL_TIMEOUT + TEST_POOL_TIMEOUT / 2;
     let (holder, release_tx) = hold_only_connection(Arc::clone(&pool), hold);
 
@@ -798,7 +818,7 @@ async fn heartbeat_recovers_from_contention_shorter_than_the_retry_budget() {
     assert_eq!(
         status,
         StatusCode::ACCEPTED,
-        "bounded retry must ride out contention shorter than its budget, got body {value}"
+        "bounded wait must ride out contention shorter than its budget, got body {value}"
     );
     assert_eq!(value["accepted"], 1);
 }
