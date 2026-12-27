@@ -31,31 +31,29 @@ pub(super) fn watch_targets(options: &WatchOptions) -> Result<Vec<WatchTarget>> 
         .collect()
 }
 
-pub(super) fn watch_directory_tree(
+pub(crate) fn watch_directory_tree(
     watcher: &mut RecommendedWatcher,
     root: &Path,
     watched_dirs: &mut BTreeSet<PathBuf>,
 ) -> Result<()> {
-    let dirs = collect_watch_dirs(root)?;
-    for dir in dirs {
-        if watched_dirs.contains(&dir) {
-            continue;
-        }
-        if watched_dirs.len() >= MAX_WATCH_DIRS {
-            anyhow::bail!(
-                "AI transcript watcher directory budget exceeded ({MAX_WATCH_DIRS}); use a narrower --path or raise system inotify limits"
-            );
-        }
-        match watcher.watch(&dir, RecursiveMode::NonRecursive) {
-            Ok(()) => {
-                watched_dirs.insert(dir);
-            }
-            Err(error) => anyhow::bail!(
-                "failed to watch AI transcript directory {}: {error}",
-                dir.display()
-            ),
-        }
+    let mut dirs = collect_watch_dirs(root)?;
+    dirs.retain(|dir| !watched_dirs.contains(dir));
+    if dirs.is_empty() {
+        return Ok(());
     }
+    anyhow::ensure!(
+        watched_dirs.len() + dirs.len() <= MAX_WATCH_DIRS,
+        "AI transcript watcher directory budget exceeded ({MAX_WATCH_DIRS}); use a narrower --path or raise system inotify limits"
+    );
+    // On macOS each individual watch() would restart the entire FSEvents
+    // stream. Commit the set together, even if one directory disappeared.
+    let mut paths = watcher.paths_mut();
+    let added = dirs
+        .iter()
+        .try_for_each(|dir| paths.add(dir, RecursiveMode::NonRecursive));
+    paths.commit()?;
+    added?;
+    watched_dirs.extend(dirs);
     Ok(())
 }
 

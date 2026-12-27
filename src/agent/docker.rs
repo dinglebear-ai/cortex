@@ -10,6 +10,7 @@ use bollard::query_parameters::{
 };
 use futures_util::StreamExt;
 use jiff::Timestamp;
+use tokio::sync::Notify;
 use tokio::task::JoinSet;
 use tokio::time::sleep;
 
@@ -59,9 +60,10 @@ pub async fn run_docker_forwarder(
     docker.ping().await.context("Docker ping")?;
     tracing::info!(docker_url, "docker forwarder connected");
 
+    let started = Notify::new();
     tokio::try_join!(
-        run_docker_log_forwarder(&docker, hostname, Arc::clone(&sender)),
-        run_docker_event_forwarder(&docker, hostname, sender),
+        run_docker_event_forwarder(&docker, hostname, Arc::clone(&sender), &started),
+        run_docker_log_forwarder(&docker, hostname, sender, &started),
     )?;
     Ok(())
 }
@@ -74,24 +76,23 @@ async fn run_docker_log_forwarder(
     docker: &Docker,
     hostname: &str,
     sender: Arc<SyslogSender>,
+    started: &Notify,
 ) -> Result<()> {
     let mut active: HashMap<String, tokio::task::AbortHandle> = HashMap::new();
     let mut tasks: JoinSet<String> = JoinSet::new(); // yields container_id on exit
 
     loop {
-        // Reap completed followers before deciding which running containers
-        // need a new follower. Doing this after the spawn pass leaves a
-        // stopped-and-quickly-restarted container's completed handle in
-        // `active` for one extra 30-second poll cycle, so its replacement
-        // follower can be delayed by nearly a minute.
-        while let Ok(Some(res)) =
-            tokio::time::timeout(Duration::from_millis(1), tasks.join_next()).await
-        {
+        let containers = list_containers(docker).await?;
+        // Reap before attaching replacements. A follower we aborted on the
+        // previous pass must not bring down every other live stream.
+        while let Some(res) = tasks.try_join_next() {
+            if res.as_ref().is_err_and(|err| err.is_cancelled()) {
+                continue;
+            }
             let id = res.context("Docker log follower task failed")?;
             active.remove(&id);
         }
 
-        let containers = list_containers(docker).await?;
         let live_ids: std::collections::HashSet<String> =
             containers.iter().map(|c| c.id.clone()).collect();
 
@@ -128,7 +129,11 @@ async fn run_docker_log_forwarder(
             active.insert(id2, handle);
         }
 
-        sleep(Duration::from_secs(CONTAINER_POLL_SECS)).await;
+        // A start during enumeration leaves a permit for the next pass.
+        tokio::select! {
+            _ = started.notified() => {}
+            _ = sleep(Duration::from_secs(CONTAINER_POLL_SECS)) => {}
+        }
     }
 }
 
@@ -136,6 +141,7 @@ async fn run_docker_event_forwarder(
     docker: &Docker,
     hostname: &str,
     sender: Arc<SyslogSender>,
+    started: &Notify,
 ) -> Result<()> {
     let filters = HashMap::from([("type".to_string(), vec!["container".to_string()])]);
     // This is a live-forwarding path. Replaying a lookback window after an
@@ -145,7 +151,11 @@ async fn run_docker_event_forwarder(
     let mut events = docker.events(Some(options));
 
     while let Some(event) = events.next().await {
-        if let Some(line) = docker_event_line(hostname, &event?) {
+        let event = event?;
+        if matches!(event.action.as_deref(), Some("start" | "restart")) {
+            started.notify_one();
+        }
+        if let Some(line) = docker_event_line(hostname, &event) {
             sender.send_from("docker-events", line).await?;
         }
     }

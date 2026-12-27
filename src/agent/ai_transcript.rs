@@ -10,13 +10,8 @@
 //! `scanner::gemini::parse_file`, with the checkpoint tracking a *record
 //! index* instead of a byte offset.
 //!
-//! Unlike the local watcher (`ai_watch.rs`, notify-based, debounced), this
-//! forwarder polls on a fixed interval and tracks a simple per-file
-//! "already forwarded" checkpoint (lines for JSONL providers, records for
-//! Gemini) in a local JSON state file. Polling (rather than filesystem
-//! notify) keeps the agent's dependency footprint small and matches the
-//! reliability bar of the other agent streams, which all tolerate
-//! multi-second latency already.
+//! File notifications target active sessions. Periodic discovery still
+//! advances through historical sessions and repairs missed notifications.
 
 use std::collections::hash_map::DefaultHasher;
 use std::collections::{HashMap, HashSet};
@@ -136,6 +131,23 @@ async fn scan_and_forward(
         }
         files.extend(root_files);
     }
+    evict_missing_gemini_failures(
+        checkpoint,
+        &files
+            .iter()
+            .map(|path| path.to_string_lossy().to_string())
+            .collect(),
+    );
+    forward_files(config, client, checkpoint, files, discovery_updates).await
+}
+
+async fn forward_files(
+    config: &AiTranscriptForwardConfig,
+    client: &reqwest::Client,
+    checkpoint: &mut Checkpoint,
+    mut files: Vec<PathBuf>,
+    discovery_updates: HashMap<String, String>,
+) -> Result<usize> {
     // Surface active work before draining historical backlogs. A path-sorted
     // archive can contain enough records to consume every bounded batch and
     // otherwise keep a newly-written session invisible for many poll cycles.
@@ -147,13 +159,6 @@ async fn scan_and_forward(
             .then_with(|| left.cmp(right))
     });
     files.dedup();
-    evict_missing_gemini_failures(
-        checkpoint,
-        &files
-            .iter()
-            .map(|path| path.to_string_lossy().to_string())
-            .collect(),
-    );
 
     let now = Instant::now();
     let mut records = Vec::new();
@@ -467,22 +472,12 @@ async fn scan_and_forward(
         }
     }
 
-    if records.is_empty() {
-        // Advancing an all-quiet window is still essential: otherwise a
-        // checkpointed first 1,024 files would starve every later file.
-        save_checkpoint_updates(
-            &config.checkpoint_path,
-            checkpoint,
-            &config.roots,
-            new_totals,
-            new_fingerprints,
-            new_jsonl_positions,
-            discovery_updates,
-        )?;
-        return Ok(0);
-    }
-
-    let sent = send_records(config, client, records).await?;
+    // Even a quiet discovery window must advance its cursor.
+    let sent = if records.is_empty() {
+        0
+    } else {
+        send_records(config, client, records).await?
+    };
     save_checkpoint_updates(
         &config.checkpoint_path,
         checkpoint,
@@ -503,18 +498,69 @@ use delivery::send_records;
 mod skill_recovery;
 pub use skill_recovery::backfill_codex_skill_reads;
 
-/// Run the AI-transcript forward loop forever, polling every
-/// `config.poll_interval`. Errors from a single scan are logged and do not
-/// stop the loop — matches the retry-by-continuing behavior the other agent
-/// streams get from `run_agent_streams`'s outer supervision wrapper.
+/// Watch before the first scan so changes during a POST remain observable.
 pub async fn run(config: AiTranscriptForwardConfig) -> Result<()> {
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(30))
         .build()
         .context("failed to build ai transcript forwarder http client")?;
     let mut checkpoint = load_checkpoint(&config.checkpoint_path)?;
+    let (watcher, mut events) = crate::ai_watch::transcript_events(|| {
+        tracing::debug!("transcript event overflow; periodic scan will reconcile");
+    });
+    let mut watcher = watcher
+        .inspect_err(|error| tracing::warn!(%error, "transcript notifications unavailable"))
+        .ok();
+    let mut dirs = std::collections::BTreeSet::new();
+    let mut next_scan = tokio::time::Instant::now();
     loop {
-        match scan_and_forward(&config, &client, &mut checkpoint).await {
+        let result = tokio::select! {
+            biased;
+            _ = tokio::time::sleep_until(next_scan) => {
+                if let Some(watcher) = &mut watcher {
+                    for root in &config.roots {
+                        if root.is_dir() && !dirs.contains(root)
+                            && let Err(error) = crate::ai_watch::watch_directory_tree(watcher, root, &mut dirs) {
+                            tracing::warn!(%error, "transcript directory watch failed");
+                        }
+                    }
+                }
+                let result = scan_and_forward(&config, &client, &mut checkpoint).await;
+                next_scan = tokio::time::Instant::now() + config.poll_interval;
+                result
+            }
+            Some(event) = events.recv() => {
+                let Some(watcher) = &mut watcher else { continue };
+                tokio::time::sleep(Duration::from_millis(150)).await;
+                let mut files = Vec::new();
+                // Drain only this burst so sustained writes cannot starve recovery.
+                let batch = (0..events.len()).filter_map(|_| events.try_recv().ok());
+                for event in std::iter::once(event).chain(batch).flatten() {
+                    if !event.kind.is_create() && !event.kind.is_modify() {
+                        continue;
+                    }
+                    for path in event.paths {
+                        if !path.parent().is_some_and(|dir| dirs.contains(dir))
+                            || path.ancestors().skip(1).take_while(|p| dirs.contains(*p)).any(Path::is_symlink)
+                            || dirs.contains(&path)
+                        {
+                            continue;
+                        }
+                        if path.is_dir()
+                            && let Err(error) = crate::ai_watch::watch_directory_tree(watcher, &path, &mut dirs)
+                        {
+                            tracing::warn!(%error, "new transcript directory watch failed");
+                        }
+                        if let Err(error) = collect_files(&path, &mut files) {
+                            tracing::debug!(%error, "changed transcript unavailable");
+                        }
+                    }
+                }
+                if files.is_empty() { continue; }
+                forward_files(&config, &client, &mut checkpoint, files, HashMap::new()).await
+            }
+        };
+        match result {
             Ok(0) => {}
             Ok(sent) => tracing::info!(sent, "ai transcript forwarder: batch sent"),
             Err(error) => tracing::warn!(
@@ -522,7 +568,6 @@ pub async fn run(config: AiTranscriptForwardConfig) -> Result<()> {
                 "ai transcript forward scan failed"
             ),
         }
-        tokio::time::sleep(config.poll_interval).await;
     }
 }
 

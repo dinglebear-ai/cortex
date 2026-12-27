@@ -8,11 +8,13 @@ pub mod syslog_file;
 pub mod syslog_sender;
 mod tail_reader;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::Result;
+use notify::{RecommendedWatcher, RecursiveMode, Watcher};
+use tokio::sync::Notify;
 use tokio::task::JoinSet;
 use tokio::time::sleep;
 
@@ -20,6 +22,51 @@ use syslog_file::FileTailSource;
 use syslog_sender::SyslogSender;
 
 const RESTART_DELAY_SECS: u64 = 5;
+
+/// Watch the parent for rotation or creation and the file for individual
+/// bind mounts. Only the configured names can wake the existing reader.
+pub(crate) fn watch_files(paths: &[&Path]) -> (Option<RecommendedWatcher>, Arc<Notify>) {
+    let changed = Arc::new(Notify::new());
+    let targets: Vec<_> = paths
+        .iter()
+        .filter_map(|path| Some(path.parent()?.canonicalize().ok()?.join(path.file_name()?)))
+        .collect();
+    if targets.is_empty() {
+        return (None, changed);
+    }
+    let wake = Arc::clone(&changed);
+    let names = targets.clone();
+    let mut watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
+        if let Ok(event) = event
+            && (event.kind.is_create() || event.kind.is_modify() || event.kind.is_remove())
+            && event.paths.iter().any(|path| names.contains(path))
+        {
+            wake.notify_one();
+        }
+    })
+    .inspect_err(|error| tracing::warn!(%error, "file notifications unavailable"))
+    .ok();
+    if let Some(watcher) = &mut watcher {
+        let mut watches = watcher.paths_mut();
+        for path in &targets {
+            if let Some(parent) = path.parent()
+                && let Err(error) = watches.add(parent, RecursiveMode::NonRecursive)
+            {
+                tracing::warn!(%error, "could not watch parent for file rotation");
+            }
+            if !path.is_symlink()
+                && path.is_file()
+                && let Err(error) = watches.add(path, RecursiveMode::NonRecursive)
+            {
+                tracing::debug!(%error, "direct file notifications unavailable");
+            }
+        }
+        if let Err(error) = watches.commit() {
+            tracing::warn!(%error, "could not start file notifications");
+        }
+    }
+    (watcher, changed)
+}
 
 #[derive(Debug, Clone)]
 pub struct AgentStreamsConfig {
@@ -54,11 +101,7 @@ pub struct AgentStreamsConfig {
     pub ai_transcript_token: Option<String>,
     pub ai_transcript_checkpoint_path: PathBuf,
     /// Forward the local agent-command spool (see `cortex ingest shell agent
-    /// wrap`) to the central server via `POST /v1/agent-commands`, on the
-    /// same interval as AI-transcript forwarding. Reuses
-    /// `command_log::forward_agent_command_spool`, which was previously only
-    /// reachable via a manual `cortex shell agent index --server` call that
-    /// nothing scheduled.
+    /// wrap`) to the central server via `POST /v1/agent-commands` on write.
     pub agent_command_forward: bool,
     pub agent_command_spool_path: PathBuf,
     pub agent_command_target: String,

@@ -11,7 +11,7 @@
 //!
 //! zsh/bash history is a plain append-only text file, tailed by a persisted
 //! byte offset plus line number. Atuin history is a real SQLite database
-//! (`~/.local/share/atuin/history.db`), so it's polled with a `(timestamp, id)`
+//! (`~/.local/share/atuin/history.db`), so it's read with a `(timestamp, id)`
 //! cursor query, mirroring the local `import_atuin_history_with_state`
 //! approach but read-only and without any local DB write.
 
@@ -282,8 +282,8 @@ fn read_new_zsh_lines(
         let bytes_read = reader
             .read_until(b'\n', &mut buf)
             .with_context(|| format!("read line from {}", path.display()))?;
-        if bytes_read == 0 {
-            break; // EOF
+        if bytes_read == 0 || !buf.ends_with(b"\n") {
+            break; // A write event can arrive before the command is complete.
         }
         note_zsh_bytes_read(bytes_read);
         let line = String::from_utf8_lossy(&buf)
@@ -505,45 +505,26 @@ async fn scan_and_forward(
         }
     }
 
-    if records.is_empty() {
-        // Invalid rows still consume the raw scan budget. Persist their progress
-        // without a POST so they cannot permanently hide subsequent valid rows.
-        if let Some((new_line, byte_offset, cursor_fingerprint, state)) = new_zsh_checkpoint {
-            checkpoint.zsh_line = new_line;
-            checkpoint.zsh_prefix_hash.clear();
-            checkpoint.zsh_byte_offset = byte_offset;
-            checkpoint.zsh_cursor_fingerprint = cursor_fingerprint;
-            checkpoint.zsh_file_len = state.len;
-            checkpoint.zsh_modified_ns = state.modified_ns;
-            checkpoint.zsh_file_dev = state.dev;
-            checkpoint.zsh_file_ino = state.ino;
-        }
-        if let Some((ts, id)) = new_atuin_cursor {
-            checkpoint.atuin_timestamp_ns = ts;
-            checkpoint.atuin_id = id;
-        }
-        save_checkpoint(&config.checkpoint_path, checkpoint)?;
-        return Ok(0);
-    }
-
+    // Invalid rows still advance the scan cursor without an empty POST.
     let sent = records.len();
-    let mut url = config.target.trim_end_matches('/').to_string();
-    url.push_str("/v1/shell-history");
-    let mut request = client
-        .post(&url)
-        .json(&ShellHistoryIngestRequest { records });
-    if let Some(token) = &config.token {
-        request = request.bearer_auth(token);
+    if sent > 0 {
+        let mut url = config.target.trim_end_matches('/').to_string();
+        url.push_str("/v1/shell-history");
+        let mut request = client
+            .post(&url)
+            .json(&ShellHistoryIngestRequest { records });
+        if let Some(token) = &config.token {
+            request = request.bearer_auth(token);
+        }
+        let response = request.send().await.context("shell history POST failed")?;
+        if !response.status().is_success() {
+            anyhow::bail!(
+                "shell history forward rejected: {} {}",
+                response.status(),
+                response.text().await.unwrap_or_default()
+            );
+        }
     }
-    let response = request.send().await.context("shell history POST failed")?;
-    if !response.status().is_success() {
-        anyhow::bail!(
-            "shell history forward rejected: {} {}",
-            response.status(),
-            response.text().await.unwrap_or_default()
-        );
-    }
-
     // Only advance checkpoints after a successful forward, so a failed
     // request retries the same records next cycle instead of losing them.
     if let Some((new_line, byte_offset, cursor_fingerprint, state)) = new_zsh_checkpoint {
@@ -564,15 +545,24 @@ async fn scan_and_forward(
     Ok(sent)
 }
 
-/// Run the shell-history forward loop forever, polling every
-/// `config.poll_interval`. Errors from a single scan are logged and do not
-/// stop the loop.
+/// Watch normal history writes and SQLite commits, then reconcile on timeout.
 pub async fn run(config: ShellHistoryForwardConfig) -> Result<()> {
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(30))
         .build()
         .context("failed to build shell history forwarder http client")?;
     let mut checkpoint = load_checkpoint(&config.checkpoint_path);
+    let wal = config.atuin_db_path.as_ref().map(|db| {
+        let mut name = db.as_os_str().to_owned();
+        name.push("-wal");
+        PathBuf::from(name)
+    });
+    let paths = [
+        config.zsh_history_path.as_deref(),
+        config.atuin_db_path.as_deref(),
+        wal.as_deref(),
+    ];
+    let (_watcher, changed) = super::watch_files(&paths.into_iter().flatten().collect::<Vec<_>>());
     loop {
         match scan_and_forward(&config, &client, &mut checkpoint).await {
             Ok(0) => {}
@@ -582,7 +572,13 @@ pub async fn run(config: ShellHistoryForwardConfig) -> Result<()> {
                 "shell history forward scan failed"
             ),
         }
-        tokio::time::sleep(config.poll_interval).await;
+        if tokio::time::timeout(config.poll_interval, changed.notified())
+            .await
+            .is_ok()
+        {
+            // Give a WAL writer time to commit and coalesce related changes.
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
     }
 }
 

@@ -1,9 +1,70 @@
 use super::*;
 use std::io::Write;
 
+#[cfg(any(target_os = "linux", target_os = "macos", windows))]
+#[tokio::test]
+async fn file_event_forwards_history_and_atuin_wal_before_recovery_scan() {
+    let dir = tempfile::tempdir().unwrap();
+    let zsh = dir.path().join(".zsh_history");
+    write_file(&zsh, "");
+    let db = dir.path().join("history.db");
+    make_atuin_db(&db);
+    let conn = rusqlite::Connection::open(&db).unwrap();
+    conn.execute_batch("PRAGMA journal_mode=WAL;").unwrap();
+    let server = wiremock::MockServer::start().await;
+    let mut config =
+        ShellHistoryForwardConfig::new(server.uri(), None, dir.path().join("checkpoint.json"));
+    config.poll_interval = Duration::from_secs(300);
+    config.zsh_history_path = Some(zsh.clone());
+    config.atuin_db_path = Some(db.clone());
+    let mut forwarder = Box::pin(run(config));
+    assert!(futures_util::poll!(&mut forwarder).is_pending());
+    let task = tokio::spawn(forwarder);
+    for source in ["zsh", "atuin"] {
+        let post = wiremock::Mock::given(wiremock::matchers::path("/v1/shell-history"))
+            .and(wiremock::matchers::body_string_contains(source))
+            .respond_with(
+                wiremock::ResponseTemplate::new(200)
+                    .set_body_json(serde_json::json!({"accepted": 1})),
+            )
+            .expect(1)
+            .mount_as_scoped(&server)
+            .await;
+        if source == "zsh" {
+            write_file(&zsh, ": 1716500000:1;echo one\n");
+        } else {
+            insert_atuin_row(&db, "row-1", 1_716_500_000_000_000_000, "echo two");
+        }
+        tokio::time::timeout(Duration::from_secs(10), post.wait_until_satisfied())
+            .await
+            .unwrap();
+    }
+    task.abort();
+}
+
 fn write_file(path: &std::path::Path, content: &str) {
     let mut file = std::fs::File::create(path).unwrap();
     file.write_all(content.as_bytes()).unwrap();
+}
+
+#[test]
+fn history_does_not_advance_past_a_partial_write() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join(".zsh_history");
+    write_file(&path, ": 1716500000:1;echo");
+    assert_eq!(read_new_zsh_lines(&path, 0, 0, 1).unwrap(), (vec![], 0, 0));
+    writeln!(
+        std::fs::OpenOptions::new()
+            .append(true)
+            .open(&path)
+            .unwrap(),
+        " complete"
+    )
+    .unwrap();
+    assert_eq!(
+        read_new_zsh_lines(&path, 0, 0, 1).unwrap().0,
+        [": 1716500000:1;echo complete"]
+    );
 }
 
 #[test]

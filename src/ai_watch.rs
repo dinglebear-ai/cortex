@@ -19,9 +19,8 @@ mod pending;
 mod target;
 #[cfg(test)]
 use discovery::collect_watch_dirs;
-use discovery::{
-    event_path_allowed, event_path_allowed_missing_ok, watch_directory_tree, watch_targets,
-};
+pub(crate) use discovery::watch_directory_tree;
+use discovery::{event_path_allowed, event_path_allowed_missing_ok, watch_targets};
 use pending::{PendingFiles, PendingState};
 use target::WatchTarget;
 
@@ -43,6 +42,30 @@ pub struct WatchOptions {
     pub json: bool,
 }
 
+pub(crate) fn transcript_events(
+    on_overflow: impl Fn() + Send + 'static,
+) -> (
+    notify::Result<RecommendedWatcher>,
+    mpsc::Receiver<notify::Result<Event>>,
+) {
+    let (tx, rx) = mpsc::channel(WATCH_EVENT_BUFFER);
+    let watcher = RecommendedWatcher::new(
+        move |event: notify::Result<Event>| {
+            if event
+                .as_ref()
+                .is_ok_and(|e| e.kind.is_access() && !e.need_rescan())
+            {
+                return;
+            }
+            if tx.try_send(event).is_err() {
+                on_overflow();
+            }
+        },
+        Config::default().with_follow_symlinks(false),
+    );
+    (watcher, rx)
+}
+
 pub async fn run(service: CortexService, options: WatchOptions) -> Result<()> {
     let targets = watch_targets(&options)?;
     if targets.is_empty() {
@@ -51,18 +74,13 @@ pub async fn run(service: CortexService, options: WatchOptions) -> Result<()> {
 
     let overflow_rescan = Arc::new(AtomicBool::new(false));
     let prune_missing = Arc::new(AtomicBool::new(false));
-    let (tx, mut rx) = mpsc::channel::<notify::Result<Event>>(WATCH_EVENT_BUFFER);
     let callback_rescan = Arc::clone(&overflow_rescan);
     let callback_prune_missing = Arc::clone(&prune_missing);
-    let mut watcher = RecommendedWatcher::new(
-        move |event| {
-            if tx.try_send(event).is_err() {
-                callback_rescan.store(true, Ordering::Relaxed);
-                callback_prune_missing.store(true, Ordering::Relaxed);
-            }
-        },
-        Config::default().with_follow_symlinks(false),
-    )?;
+    let (watcher, mut rx) = transcript_events(move || {
+        callback_rescan.store(true, Ordering::Relaxed);
+        callback_prune_missing.store(true, Ordering::Relaxed);
+    });
+    let mut watcher = watcher?;
 
     let mut watched_dirs = BTreeSet::new();
     for target in &targets {

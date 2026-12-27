@@ -8,8 +8,6 @@ use tokio::time::sleep;
 
 use super::syslog_sender::{PRI_LOCAL0_INFO, SyslogSender, format_rfc5424};
 
-const EOF_SLEEP_MS: u64 = 500;
-
 /// One file the agent tails and forwards to the cortex syslog receiver.
 ///
 /// When `tag` is `Some`, lines are forwarded **raw** under that fixed
@@ -72,6 +70,7 @@ pub async fn run_file_forwarder(
     forced_app_name: Option<&str>,
     sender: Arc<SyslogSender>,
 ) -> Result<()> {
+    let (_watcher, changed) = super::watch_files(&[path]);
     let mut reader = super::tail_reader::TailReader::open(path).await?;
     tracing::info!(
         path = %path.display(),
@@ -81,7 +80,7 @@ pub async fn run_file_forwarder(
 
     loop {
         let Some(line) = reader.next_line().await? else {
-            sleep(Duration::from_millis(EOF_SLEEP_MS)).await;
+            let _ = tokio::time::timeout(Duration::from_secs(5), changed.notified()).await;
             continue;
         };
         let raw = line.trim_end_matches(['\r', '\n']);
