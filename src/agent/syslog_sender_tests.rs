@@ -9,6 +9,26 @@ fn backoff_ms_doubles_until_capped() {
 }
 
 #[test]
+fn docker_startup_burst_fits_alongside_another_source() {
+    let mut spool = SpoolState::default();
+    let docker = "source-000000000000000000000001";
+    let instance = format!("{}:{docker}", spool.source_instance);
+    let quiet = format!("{}:source-000000000000000000000002", spool.source_instance);
+    spool.records.push_back(source_record(&quiet, 1));
+    for sequence in 1..=2_100 {
+        let mut record = source_record(&instance, sequence);
+        record.line = "x".repeat(1024);
+        spool.records.push_back(record);
+    }
+
+    evict_source_to_quota(&mut spool, docker);
+    evict_aggregate_to_quota(&mut spool);
+    assert_eq!(spool.records.len(), 2_101);
+    assert_eq!(spool.records.front().unwrap().source_instance, quiet);
+    assert!(spool.gaps.is_empty());
+}
+
+#[test]
 fn quota_eviction_creates_a_payload_free_gap() {
     let source_key = "source-000000000000000000000001";
     let mut spool = SpoolState {
