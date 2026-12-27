@@ -10,9 +10,9 @@ use rusqlite::OptionalExtension;
 
 #[test]
 fn documented_schema_count_matches_known_version() {
-    assert_eq!(KNOWN_SCHEMA_VERSION, 63);
-    assert!(include_str!("../../README.md").contains("63 sequential schema migrations"));
-    assert!(include_str!("../../docs/architecture.md").contains("63 sequential migrations"));
+    assert_eq!(KNOWN_SCHEMA_VERSION, 64);
+    assert!(include_str!("../../README.md").contains("64 sequential schema migrations"));
+    assert!(include_str!("../../docs/architecture.md").contains("64 sequential migrations"));
 }
 
 #[test]
@@ -496,7 +496,10 @@ fn graph_temp_staging_does_not_reserve_writer_admission() {
 #[test]
 fn graph_staging_connection_inherits_pool_pragmas() {
     let dir = tempfile::tempdir().unwrap();
-    let config = test_storage_config(dir.path().join("graph-pragmas.db"));
+    let mut config = test_storage_config(dir.path().join("graph-pragmas.db"));
+    config.wal_mode = true;
+    config.max_db_size_mb = 1024;
+    config.wal_checkpoint_mb = 32;
     let pool = init_pool(&config).unwrap();
     let pooled = pool.get().unwrap();
     let pragmas = [
@@ -506,6 +509,7 @@ fn graph_staging_connection_inherits_pool_pragmas() {
         "mmap_size",
         "analysis_limit",
         "busy_timeout",
+        "wal_autocheckpoint",
     ];
     let expected: Vec<rusqlite::types::Value> = pragmas
         .iter()
@@ -584,6 +588,29 @@ fn test_init_pool_migrates_existing_db_to_incremental_auto_vacuum() {
         .query_row("PRAGMA auto_vacuum", [], |r| r.get(0))
         .unwrap();
     assert_eq!(mode, 2);
+}
+
+#[test]
+fn only_periodically_checkpointed_databases_offload_checkpoints_from_writers() {
+    let dir = tempfile::tempdir().unwrap();
+    for (max_size, min_free, threshold, offloaded) in [
+        (0, 0, 32, false),
+        (1024, 0, 0, false),
+        (1024, 0, 32, true),
+        (0, 50, 32, true),
+    ] {
+        let mut config = test_storage_config(dir.path().join("checkpoint.db"));
+        config.wal_mode = true;
+        config.max_db_size_mb = max_size;
+        config.min_free_disk_mb = min_free;
+        config.wal_checkpoint_mb = threshold;
+        let mut conn = Connection::open(&config.db_path).unwrap();
+        configure_connection_pragmas(&mut conn, &config).unwrap();
+        let pages: i64 = conn
+            .query_row("PRAGMA wal_autocheckpoint", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(pages == 0, offloaded);
+    }
 }
 
 #[test]

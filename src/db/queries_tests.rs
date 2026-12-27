@@ -2240,7 +2240,15 @@ fn live_ai_session_list_keeps_title_and_provenance_from_latest_title_row() {
         })
         .to_string(),
     );
-    insert_logs_batch(&pool, &[older, latest]).unwrap();
+    let untitled = make_ai_entry(
+        "2026-01-01T00:02:00Z",
+        "host-a",
+        "claude",
+        "/tmp/project",
+        "session-title-history",
+        "untitled event",
+    );
+    insert_logs_batch(&pool, &[older, latest, untitled]).unwrap();
 
     let listed = list_ai_sessions_live(
         &pool,
@@ -2254,6 +2262,13 @@ fn live_ai_session_list_keeps_title_and_provenance_from_latest_title_row() {
     assert_eq!(listed.len(), 1);
     assert_eq!(listed[0].title.as_deref(), Some("Alpha latest title"));
     assert_eq!(listed[0].title_provenance.as_deref(), Some("zzz-new"));
+
+    refresh_ai_session_rollup(&pool).unwrap();
+    let rolled = list_ai_sessions(&pool, &ListAiSessionsParams::default()).unwrap();
+    assert_eq!(rolled.len(), 1);
+    assert_eq!(rolled[0].event_count, 3);
+    assert_eq!(rolled[0].title, listed[0].title);
+    assert_eq!(rolled[0].title_provenance, listed[0].title_provenance);
 }
 
 #[test]

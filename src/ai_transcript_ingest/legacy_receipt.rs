@@ -280,16 +280,22 @@ fn insert_envelopes_with_identity(
     shared_bearer: bool,
     peer: SocketAddr,
 ) -> anyhow::Result<Vec<AiTranscriptReceipt>> {
-    let mut conn = db::write_conn(pool)?;
-    let tx = conn.transaction()?;
-    let mut receipts = Vec::with_capacity(records.len());
-
+    // Scrubbing and hashing a replay batch need no database access. Leave the
+    // writer available for heartbeats until the whole batch is ready.
+    let mut prepared = Vec::with_capacity(records.len());
     for record in records {
         let envelope = scrub_envelope(record.envelope)
             .map_err(|reason| anyhow::anyhow!("invalid transcript evidence envelope: {reason}"))?;
         let request_fingerprint = envelope_fingerprint(&envelope)?;
         let stored_receipt_key =
             receipt_key(receipt_namespace, &envelope.source_record_id, shared_bearer);
+        prepared.push((envelope, request_fingerprint, stored_receipt_key));
+    }
+
+    let mut receipts = Vec::with_capacity(prepared.len());
+    let mut conn = db::write_conn(pool)?;
+    let tx = conn.transaction()?;
+    for (envelope, request_fingerprint, stored_receipt_key) in prepared {
         // Retention can remove canonical evidence on a connection where
         // foreign-key enforcement was unavailable. A receipt without its log
         // cannot prove a replay, so remove it in this transaction and let the

@@ -27,6 +27,7 @@ mod refs;
 #[path = "agent_observatory_projection_sql.rs"]
 mod sql;
 pub(crate) use mcp_enrichment::repair_mcp_result_projection_in_tx;
+pub(in crate::db) use sql::reconcile_existing_run_traces;
 #[path = "agent_observatory_projection/summary.rs"]
 mod summary;
 #[path = "agent_observatory_projection_tie_break.rs"]
@@ -487,44 +488,6 @@ pub(crate) fn write_agent_trace_relation_without_run(
     let (row, _) = sql::upsert_trace_relation(&tx, &key, None, input)?;
     tx.commit()?;
     Ok(row)
-}
-
-/// A later transcript/source projection may make a previously unmatchable
-/// span exact. Reconcile a fixed page only; this is evidence repair, never a
-/// timestamp-based association upgrade.
-pub(crate) fn reconcile_unmatched_trace_relations(pool: &DbPool) -> Result<usize> {
-    let connection = crate::db::write_conn(pool).context("acquire database connection")?;
-    let changed = connection.execute(
-        "UPDATE agent_run_trace_relations
-            SET run_id = (
-                    SELECT ar.id FROM otel_spans os
-                    JOIN agent_runs ar
-                      ON ar.hostname = os.hostname
-                     AND ar.tool = os.ai_tool
-                     AND ar.native_session_id = os.ai_session_id
-                   WHERE os.trace_id = agent_run_trace_relations.trace_id
-                     AND os.span_id = agent_run_trace_relations.span_id
-                 ),
-                evidence_kind = 'exact_provider_id',
-                confidence = 0.98,
-                reason = 'late exact provider identity became available',
-                candidate_count = 1
-          WHERE id IN (
-                SELECT relation.id
-                  FROM agent_run_trace_relations relation
-                  JOIN otel_spans os
-                    ON os.trace_id = relation.trace_id AND os.span_id = relation.span_id
-                  JOIN agent_runs ar
-                    ON ar.hostname = os.hostname
-                   AND ar.tool = os.ai_tool
-                   AND ar.native_session_id = os.ai_session_id
-                 WHERE relation.run_id IS NULL
-                 ORDER BY relation.id
-                 LIMIT 64
-          )",
-        [],
-    )?;
-    Ok(changed)
 }
 
 #[cfg(test)]

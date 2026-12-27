@@ -444,7 +444,7 @@ If a migration must be abandoned, stop the new process before changing files, re
 - `CORTEX_SQLITE_PAGE_CACHE_MB` must be > 0 and its derived KiB-per-connection value must fit SQLite's signed PRAGMA range
 - `CORTEX_SQLITE_MMAP_MB` derived bytes must fit SQLite's signed PRAGMA range
 - `CORTEX_HEAVY_READ_CONCURRENCY` must be > 0
-- `CORTEX_WAL_CHECKPOINT_MB` must be > 0
+- `CORTEX_WAL_CHECKPOINT_MB` must be > 0. With WAL and either storage guard enabled, periodic maintenance handles checkpoints at this threshold. A long read can delay the checkpoint and temporarily grow the WAL above the threshold. With both guards disabled, SQLite keeps its automatic checkpoints.
 - `recovery_db_size_mb` must be > 0 and < `max_db_size_mb` when DB size guard is enabled
 - `recovery_free_disk_mb` must be > 0 and > `min_free_disk_mb` when free-disk guard is enabled
 - `cleanup_interval_secs` must be >= 5
