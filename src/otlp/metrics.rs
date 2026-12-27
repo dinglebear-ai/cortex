@@ -290,7 +290,8 @@ pub(super) fn validate_metric_envelope(
         check_chars(&scope.name, MAX_SCOPE_NAME_CHARS, "scope_name")?;
         check_chars(&scope.version, MAX_SCOPE_VERSION_CHARS, "scope_version")?;
     }
-    chrono::DateTime::parse_from_rfc3339(received_at)
+    received_at
+        .parse::<jiff::Timestamp>()
         .map_err(|_| MetricNormalizeError::InvalidReceivedAt)?;
     Ok(())
 }

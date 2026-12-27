@@ -76,7 +76,8 @@ fn parse_json(value: &str, field: &str) -> Result<Value> {
 
 fn validate_timestamp(value: Option<&str>, field: &str) -> Result<()> {
     if let Some(value) = value {
-        chrono::DateTime::parse_from_rfc3339(value)
+        value
+            .parse::<jiff::Timestamp>()
             .with_context(|| format!("invalid {field}: {value}"))?;
     }
     Ok(())
@@ -128,7 +129,8 @@ fn validate_commit(input: &GitCommitUpsert) -> Result<()> {
 }
 
 fn validate_observed_at(observed_at: &str) -> Result<()> {
-    chrono::DateTime::parse_from_rfc3339(observed_at)
+    observed_at
+        .parse::<jiff::Timestamp>()
         .with_context(|| format!("invalid observed_at: {observed_at}"))?;
     Ok(())
 }

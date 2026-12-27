@@ -138,8 +138,8 @@ fn email_hash(value: &AnyValue) -> Value {
         return Value::String(REDACTED.to_string());
     }
     Value::String(format!(
-        "sha256:{:x}",
-        Sha256::digest(normalized.as_bytes())
+        "sha256:{}",
+        hex::encode(Sha256::digest(normalized.as_bytes()))
     ))
 }
 

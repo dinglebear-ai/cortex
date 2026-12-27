@@ -65,7 +65,7 @@ pub fn decode_cursor(
     if cursor.id <= 0
         || cursor.high_water <= 0
         || cursor.sort.is_empty()
-        || chrono::DateTime::parse_from_rfc3339(&cursor.as_of).is_err()
+        || cursor.as_of.parse::<jiff::Timestamp>().is_err()
         || cursor.direction != expected_direction
     {
         return Err(CursorError::Invalid);

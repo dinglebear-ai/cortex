@@ -467,10 +467,7 @@ pub(super) fn spawn_git_reconcile(
                     .and_then(|index| repositories.get(index).cloned());
                 let mut reconciled = 0usize;
                 if let Some(repository) = selected {
-                    let observed_at = chrono::Utc::now().to_rfc3339_opts(
-                        chrono::SecondsFormat::Millis,
-                        true,
-                    );
+                    let observed_at = crate::app::time::rfc3339_z(jiff::Timestamp::now());
                     match reconcile_one_repository(&pool, &repository, &options, &observed_at).await {
                         Ok(report) => {
                             reconciled += usize::from(report.topology.is_some());

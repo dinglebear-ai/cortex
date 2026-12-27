@@ -252,7 +252,7 @@ fn llm_cursor(cursor: &str) -> Result<Option<LlmCursor>> {
         return Ok(None);
     }
     let cursor: LlmCursor = serde_json::from_str(cursor).context("invalid LLM source cursor")?;
-    if cursor.id.is_empty() || chrono::DateTime::parse_from_rfc3339(&cursor.ready_at).is_err() {
+    if cursor.id.is_empty() || cursor.ready_at.parse::<jiff::Timestamp>().is_err() {
         bail!("invalid LLM source cursor fields");
     }
     Ok(Some(cursor))

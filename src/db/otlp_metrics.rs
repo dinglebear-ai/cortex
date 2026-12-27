@@ -157,7 +157,7 @@ fn valid_input(tx: &Transaction<'_>, entry: &OtelMetricPointInput) -> Result<boo
         && entry
             .start_time_unix_nano
             .is_none_or(|start| start >= 0 && start <= entry.time_unix_nano)
-        && chrono::DateTime::parse_from_rfc3339(&entry.received_at).is_ok()
+        && entry.received_at.parse::<jiff::Timestamp>().is_ok()
         && optional_bytes(&entry.service_name)
         && optional_bytes(&entry.service_version)
         && optional_bytes(&entry.scope_name)

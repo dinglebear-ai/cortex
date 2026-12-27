@@ -14,14 +14,14 @@ pub struct ResourceSnapshot {
 }
 
 pub(super) struct NativeResourceProbe {
-    state: Arc<Mutex<NativeState>>,
+    state: Arc<Mutex<Option<NativeState>>>,
     gate: Arc<Semaphore>,
 }
 
 impl NativeResourceProbe {
     pub(super) fn new() -> Self {
         Self {
-            state: Arc::new(Mutex::new(NativeState::default())),
+            state: Arc::new(Mutex::new(None)),
             gate: Arc::new(Semaphore::new(1)),
         }
     }
@@ -42,11 +42,21 @@ impl HeartbeatProbe for NativeResourceProbe {
             let state = self.state.clone();
             tokio::task::spawn_blocking(move || {
                 let _permit = permit;
-                state
+                let mut state = state
                     .lock()
-                    .map_err(|_| anyhow!("native resource state poisoned"))?
-                    .collect()
-                    .map(ProbeOutput::Resources)
+                    .map_err(|_| anyhow!("native resource state poisoned"))?;
+                let state = match state.as_mut() {
+                    Some(state) => state,
+                    None => state.insert(NativeState {
+                        system: System::new()?,
+                        disks: Disks::new()?,
+                        networks: Networks::new()?,
+                        previous_disks: BTreeMap::new(),
+                        previous_networks: BTreeMap::new(),
+                        cpu_ready: false,
+                    }),
+                };
+                state.collect().map(ProbeOutput::Resources)
             })
             .await
             .context("native resource worker failed")?
@@ -54,7 +64,6 @@ impl HeartbeatProbe for NativeResourceProbe {
     }
 }
 
-#[derive(Default)]
 struct NativeState {
     system: System,
     disks: Disks,
@@ -92,7 +101,7 @@ impl NativeState {
     fn collect(&mut self) -> Result<ResourceSnapshot> {
         if !self.cpu_ready {
             self.system
-                .refresh_cpu_list(CpuRefreshKind::nothing().with_cpu_usage());
+                .refresh_cpu_list(CpuRefreshKind::nothing().with_usage());
             std::thread::sleep(sysinfo::MINIMUM_CPU_UPDATE_INTERVAL);
             self.cpu_ready = true;
         }
@@ -106,7 +115,7 @@ impl NativeState {
         if self.system.cpus().is_empty() || self.system.total_memory() == 0 {
             bail!("native CPU or memory information unavailable");
         }
-        let load = System::load_average();
+        let load = System::load_average().unwrap_or_default();
         let usage = self.system.global_cpu_usage() as f64;
         if !usage.is_finite() || !(0.0..=100.0).contains(&usage) {
             bail!("invalid native CPU utilization");
@@ -138,7 +147,7 @@ impl NativeState {
         let mut disks = Vec::new();
         let mut previous_disks = BTreeMap::new();
         let disk_now = Instant::now();
-        for disk in self.disks.list_mut().iter_mut().take(16) {
+        for disk in self.disks.iter_mut().take(16) {
             if !disk.refresh() || disk.total_space() == 0 {
                 errors.push("native disk capacity unavailable".to_string());
                 continue;
@@ -180,12 +189,17 @@ impl NativeState {
         let mut previous = BTreeMap::new();
         let mut interfaces: Vec<_> = self.networks.iter().collect();
         interfaces.sort_by_cached_key(|(name, data)| {
-            network_priority(name, data.total_received(), data.total_transmitted())
+            network_priority(
+                &name.to_string_lossy(),
+                data.total_received(),
+                data.total_transmitted(),
+            )
         });
         let networks = interfaces
             .into_iter()
             .take(16)
             .map(|(name, data)| {
+                let name = name.to_string_lossy().into_owned();
                 let counters = [
                     data.total_received(),
                     data.total_transmitted(),
@@ -194,7 +208,7 @@ impl NativeState {
                 ];
                 let rates = self
                     .previous_networks
-                    .get(name)
+                    .get(&name)
                     .map(|(at, old)| {
                         std::array::from_fn::<_, 4, _>(|i| {
                             counter_rate(counters[i], old[i], now.duration_since(*at))
@@ -203,7 +217,7 @@ impl NativeState {
                     .unwrap_or([None; 4]);
                 previous.insert(name.clone(), (now, counters));
                 HeartbeatNetwork {
-                    interface: name.clone(),
+                    interface: name,
                     rx_bytes_per_sec: rates[0],
                     tx_bytes_per_sec: rates[1],
                     rx_errors_per_sec: rates[2],

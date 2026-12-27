@@ -499,17 +499,13 @@ fn seekable_jsonl_position_rejects_a_middle_only_rewrite() {
         "c".repeat(5 * 1024)
     );
     write_file(&path, &rewritten);
-    let changed_time = filetime::FileTime::from_unix_time(
-        metadata
-            .modified()
-            .unwrap()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_secs() as i64
-            + 1,
-        0,
-    );
-    filetime::set_file_mtime(&path, changed_time).unwrap();
+    let changed_time = metadata.modified().unwrap() + std::time::Duration::from_secs(1);
+    fs::File::options()
+        .write(true)
+        .open(&path)
+        .unwrap()
+        .set_modified(changed_time)
+        .unwrap();
 
     assert_eq!(path.metadata().unwrap().len(), offset);
     assert_eq!(
@@ -2099,12 +2095,13 @@ fn append_raw(path: &Path, text: &str) {
 /// Move `path`'s modification time well clear of anything recorded, so a
 /// same-size rewrite reads as one even on a coarse-grained filesystem.
 fn bump_mtime(path: &Path) {
-    let later = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
+    let later = std::time::SystemTime::now() + std::time::Duration::from_secs(10);
+    fs::File::options()
+        .write(true)
+        .open(path)
         .unwrap()
-        .as_secs() as i64
-        + 10;
-    filetime::set_file_mtime(path, filetime::FileTime::from_unix_time(later, 0)).unwrap();
+        .set_modified(later)
+        .unwrap();
 }
 
 #[tokio::test]

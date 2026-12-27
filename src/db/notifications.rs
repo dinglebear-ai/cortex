@@ -413,8 +413,8 @@ pub fn backoff_next_attempt_at(attempt_count: AttemptCount) -> String {
         3 => 300,
         _ => 1800,
     };
-    let next = chrono::Utc::now() + chrono::Duration::seconds(delay_secs as i64);
-    next.format("%Y-%m-%dT%H:%M:%S%.3fZ").to_string()
+    let next = jiff::Timestamp::now() + jiff::SignedDuration::from_secs(delay_secs as i64);
+    crate::app::time::rfc3339_z(next)
 }
 
 #[cfg(test)]

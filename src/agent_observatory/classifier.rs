@@ -106,10 +106,10 @@ pub fn classify_transcript_log(row: &LogEntry) -> TranscriptLogClassification {
     let Some(transcript_path) = required(row.ai_transcript_path.as_deref()) else {
         return skip(row.id, TranscriptSkipReason::MissingTranscriptPath);
     };
-    if chrono::DateTime::parse_from_rfc3339(&row.timestamp).is_err() {
+    if row.timestamp.parse::<jiff::Timestamp>().is_err() {
         return skip(row.id, TranscriptSkipReason::InvalidTimestamp);
     }
-    if chrono::DateTime::parse_from_rfc3339(&row.received_at).is_err() {
+    if row.received_at.parse::<jiff::Timestamp>().is_err() {
         return skip(row.id, TranscriptSkipReason::InvalidReceivedAt);
     }
 

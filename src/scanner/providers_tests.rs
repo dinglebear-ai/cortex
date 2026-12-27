@@ -222,7 +222,7 @@ fn runtime_health_aggregates_provider_source_kinds_without_reading_paths() {
 
     let db = tempfile::tempdir().unwrap();
     let pool = init_pool(&StorageConfig::for_test(db.path().join("test.db"))).unwrap();
-    let conn = pool.get().unwrap();
+    let mut conn = pool.get().unwrap();
 
     for (path, source_kind, last_error) in [
         (

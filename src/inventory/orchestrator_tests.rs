@@ -158,14 +158,25 @@ async fn collector_deadline_timeout_is_reported_as_skipped() {
 
 #[test]
 fn inventory_has_output_counts_media_only_inventory() {
-    let mut inventory = HomelabInventory::empty("run".to_string(), Utc::now().to_rfc3339());
+    let mut inventory = HomelabInventory::empty(
+        "run".to_string(),
+        Timestamp::now()
+            .display_with_offset(jiff::tz::Offset::UTC)
+            .to_string(),
+    );
     inventory.media_services.push(MediaService {
         service: "radarr".to_string(),
         base_url: "http://radarr.test".to_string(),
         status: "ok".to_string(),
         version: None,
         topology: BTreeMap::new(),
-        provenance: Provenance::new("test", "source_inventory", Utc::now().to_rfc3339()),
+        provenance: Provenance::new(
+            "test",
+            "source_inventory",
+            Timestamp::now()
+                .display_with_offset(jiff::tz::Offset::UTC)
+                .to_string(),
+        ),
     });
 
     assert!(inventory_has_output(&inventory));

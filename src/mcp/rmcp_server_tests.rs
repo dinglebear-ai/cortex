@@ -194,8 +194,22 @@ fn jsonrpc_request(id: u64, method: &str, params: Option<Value>) -> Value {
     req
 }
 
-async fn post_rmcp(router: Router, body: Value) -> (StatusCode, Value) {
-    let request = Request::builder()
+async fn post_rmcp(router: Router, mut body: Value) -> (StatusCode, Value) {
+    let mut builder = Request::builder();
+    // Only the 2026-07-28 protocol advertises cache hints on discovery lists.
+    if let Some(method @ ("tools/list" | "resources/list" | "prompts/list")) =
+        body["method"].as_str()
+    {
+        builder = builder
+            .header("MCP-Protocol-Version", "2026-07-28")
+            .header("Mcp-Method", method);
+        body["params"]["_meta"] = json!({
+            "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+            "io.modelcontextprotocol/clientInfo": {"name": "test", "version": "1.0"},
+            "io.modelcontextprotocol/clientCapabilities": {}
+        });
+    }
+    let request = builder
         .method("POST")
         .uri("/mcp")
         .header(header::HOST, "localhost:3100")

@@ -240,7 +240,8 @@ pub(crate) fn normalize_span_with_privacy(
             maximum: MAX_SIGNAL_ATTRIBUTES,
         });
     }
-    chrono::DateTime::parse_from_rfc3339(received_at)
+    received_at
+        .parse::<jiff::Timestamp>()
         .map_err(|_| TraceNormalizeError::InvalidReceivedAt)?;
     check_chars(&span.name, MAX_SPAN_NAME_CHARS, "span_name")?;
     check_chars(&span.trace_state, MAX_TRACE_STATE_CHARS, "trace_state")?;

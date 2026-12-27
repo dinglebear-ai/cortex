@@ -190,11 +190,11 @@ pub(super) fn save_spool(path: &Path, spool: &SpoolState) -> Result<()> {
 
 #[cfg(test)]
 pub(super) fn evict_source_to_quota(spool: &mut SpoolState, source_key: &str) {
-    evict_source_at(spool, source_key, Utc::now());
+    evict_source_at(spool, source_key, Timestamp::now());
 }
 
-pub(super) fn evict_source_at(spool: &mut SpoolState, source_key: &str, at: chrono::DateTime<Utc>) {
-    let cutoff = at - chrono::Duration::seconds(MAX_SPOOL_AGE_SECS);
+pub(super) fn evict_source_at(spool: &mut SpoolState, source_key: &str, at: jiff::Timestamp) {
+    let cutoff = at - jiff::SignedDuration::from_secs(MAX_SPOOL_AGE_SECS);
     let mut source_count = 0usize;
     let mut source_bytes = 0usize;
     for record in &spool.records {
@@ -208,8 +208,10 @@ pub(super) fn evict_source_at(spool: &mut SpoolState, source_key: &str, at: chro
     while let Some(record) = spool.records.pop_front() {
         let belongs = source_key_of(&record.source_instance).is_some_and(|key| key == source_key);
         let expired = belongs
-            && chrono::DateTime::parse_from_rfc3339(&record.observed_at)
-                .map(|at| at.with_timezone(&Utc) < cutoff)
+            && record
+                .observed_at
+                .parse::<jiff::Timestamp>()
+                .map(|at| at < cutoff)
                 .unwrap_or(true);
         let over_quota = belongs
             && (source_count > MAX_SOURCE_SPOOL_RECORDS || source_bytes > MAX_SOURCE_SPOOL_BYTES);
@@ -226,10 +228,10 @@ pub(super) fn evict_source_at(spool: &mut SpoolState, source_key: &str, at: chro
 }
 #[cfg(test)]
 pub(super) fn evict_aggregate_to_quota(spool: &mut SpoolState) {
-    evict_aggregate_at(spool, Utc::now());
+    evict_aggregate_at(spool, Timestamp::now());
 }
 
-pub(super) fn evict_aggregate_at(spool: &mut SpoolState, at: chrono::DateTime<Utc>) {
+pub(super) fn evict_aggregate_at(spool: &mut SpoolState, at: jiff::Timestamp) {
     let mut bytes = spool
         .records
         .iter()
@@ -250,7 +252,7 @@ fn record_eviction_gaps(
     spool: &mut SpoolState,
     evicted: Vec<SyslogForwardRecord>,
     reason_code: &str,
-    at: chrono::DateTime<Utc>,
+    at: jiff::Timestamp,
 ) {
     // Journal replay must choose the same retained gaps at the hard cap.
     let mut windows: std::collections::BTreeMap<String, Vec<(u64, u64)>> =
@@ -278,7 +280,7 @@ fn record_eviction_gaps(
                     source_epoch: spool.source_epoch,
                     from_sequence,
                     to_sequence,
-                    observed_at: at.to_rfc3339(),
+                    observed_at: at.display_with_offset(jiff::tz::Offset::UTC).to_string(),
                     reason_code: reason_code.into(),
                 },
             );

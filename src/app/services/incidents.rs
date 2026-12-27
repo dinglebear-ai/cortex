@@ -43,8 +43,9 @@ fn incident_event_from_journal(entry: ServiceJournalEntry) -> Option<IncidentEve
 }
 
 fn incident_sort_key(timestamp: &str) -> i64 {
-    chrono::DateTime::parse_from_rfc3339(timestamp)
-        .map(|dt| dt.timestamp_micros())
+    timestamp
+        .parse::<jiff::Timestamp>()
+        .map(|dt| dt.as_microsecond())
         .unwrap_or(i64::MAX)
 }
 
@@ -59,11 +60,11 @@ impl CortexService {
         }
         let around_dt = match req.around.as_deref() {
             Some(around) => parse_required_timestamp(around, "around")?,
-            None => chrono::Utc::now(),
+            None => jiff::Timestamp::now(),
         };
         let around = rfc3339_z(around_dt);
         let window = req.minutes.unwrap_or(5).clamp(1, 120);
-        let delta = TimeDelta::try_minutes(i64::from(window))
+        let delta = SignedDuration::try_from_mins(i64::from(window))
             .ok_or_else(|| ServiceError::InvalidInput("duration overflow".into()))?;
         let from = rfc3339_z(around_dt - delta);
         let to = rfc3339_z(around_dt + delta);

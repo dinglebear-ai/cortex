@@ -1,5 +1,5 @@
-use chrono::Utc;
-use hmac::{Hmac, Mac};
+use hmac::{Hmac, KeyInit, Mac};
+use jiff::Timestamp;
 use lab_auth::AuthContext;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -24,7 +24,7 @@ pub(super) fn principal_key(auth: &AuthContext) -> String {
 
 pub(super) fn fingerprint<T: Serialize>(value: &T) -> Result<String, StreamError> {
     let bytes = serde_json::to_vec(value).map_err(|_| StreamError::Invalid("invalid filters"))?;
-    Ok(format!("{:x}", Sha256::digest(bytes)))
+    Ok(hex::encode(Sha256::digest(bytes)))
 }
 
 fn cursor_mac(
@@ -166,7 +166,7 @@ pub(crate) fn decode_session_handoff(
             "cursor does not match session filters",
         ));
     }
-    let age = Utc::now().timestamp() - cursor.issued_at;
+    let age = Timestamp::now().as_second() - cursor.issued_at;
     if !(-CURSOR_CLOCK_SKEW_SECS..=CURSOR_TTL_SECS).contains(&age) {
         return Err(StreamError::Expired);
     }

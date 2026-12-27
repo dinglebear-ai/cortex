@@ -69,7 +69,7 @@ impl CortexService {
     /// the latest existing row per identity) rather than timestamp-based.
     pub async fn collect_hook_config_inventory(&self) -> ServiceResult<usize> {
         let hostname = crate::hostname::local_hostname();
-        let timestamp = crate::app::time::rfc3339_z(chrono::Utc::now());
+        let timestamp = crate::app::time::rfc3339_z(jiff::Timestamp::now());
         self.run_db("collect_hook_config_inventory", move |pool| {
             crate::hook_config::collect_and_store(pool, &hostname, &timestamp)
         })

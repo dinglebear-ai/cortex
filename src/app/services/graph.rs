@@ -180,7 +180,7 @@ impl CortexService {
 
             // Single `now` for the whole traversal so temporal decay scoring is
             // consistent across chains.
-            let scoring_now = Utc::now();
+            let scoring_now = Timestamp::now();
             let mut queue = VecDeque::new();
             queue.push_back(ExplainPath::root(root.id));
             let mut relationship_map: HashMap<i64, GraphRelationship> = HashMap::new();

@@ -1,7 +1,7 @@
 //! Monotonic display enrichment when a previously unnamed MCP result gains its call.
 
 use anyhow::{Result, bail};
-use chrono::{Duration, SecondsFormat, Utc};
+use jiff::{SignedDuration, Timestamp};
 use rusqlite::{OptionalExtension, Transaction, params};
 use serde_json::json;
 use sha2::{Digest, Sha256};
@@ -67,8 +67,8 @@ pub(crate) fn repair_mcp_result_projection_in_tx(
             &display.actor_name,
         ))?;
         let correction_key = format!(
-            "v1:mcp_identity_enrichment:{:x}",
-            Sha256::digest(fingerprint)
+            "v1:mcp_identity_enrichment:{}",
+            hex::encode(Sha256::digest(fingerprint))
         );
         super::sql::insert_outbox(
             tx,
@@ -76,8 +76,9 @@ pub(crate) fn repair_mcp_result_projection_in_tx(
             run_id,
             &AgentProjectionOutboxInput {
                 event_name: StreamEventName::RunUpdated,
-                expires_at: (Utc::now() + Duration::hours(24))
-                    .to_rfc3339_opts(SecondsFormat::Millis, true),
+                expires_at: crate::app::time::rfc3339_z(
+                    Timestamp::now() + SignedDuration::from_hours(24),
+                ),
                 payload_json: json!({
                     "changed": ["mcp_identity"], "event_id": event_id.to_string(),
                     "source_kind": "mcp_events", "source_id": source_id.to_string(),

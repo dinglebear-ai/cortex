@@ -11,8 +11,10 @@ pub(super) fn receipt_key(
         source_record_id.to_owned()
     } else {
         format!(
-            "principal:sha256:{:x}",
-            Sha256::digest(format!("{forwarder_identity}\0{source_record_id}").as_bytes())
+            "principal:sha256:{}",
+            hex::encode(Sha256::digest(
+                format!("{forwarder_identity}\0{source_record_id}").as_bytes()
+            ))
         )
     }
 }

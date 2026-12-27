@@ -1,7 +1,7 @@
 use std::{collections::VecDeque, convert::Infallible, sync::OnceLock, time::Duration};
 
 use axum::response::sse::{Event, KeepAlive, Sse};
-use chrono::Utc;
+use jiff::Timestamp;
 use lab_auth::AuthContext;
 use serde::{Deserialize, Serialize};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
@@ -246,7 +246,7 @@ async fn build_stream(
         if cursor.filters != filters {
             return Err(StreamError::Invalid("cursor does not match stream filters"));
         }
-        let age = Utc::now().timestamp() - cursor.issued_at;
+        let age = Timestamp::now().as_second() - cursor.issued_at;
         if !(-CURSOR_CLOCK_SKEW_SECS..=CURSOR_TTL_SECS).contains(&age) {
             return Err(StreamError::Expired);
         }
@@ -271,7 +271,7 @@ async fn build_stream(
         .map_or(initial.high_watermark, |cursor| cursor.position);
     let issued_at = decoded
         .as_ref()
-        .map_or_else(|| Utc::now().timestamp(), |cursor| cursor.issued_at);
+        .map_or_else(|| Timestamp::now().as_second(), |cursor| cursor.issued_at);
     let state = StreamState {
         service,
         params,
@@ -293,7 +293,7 @@ async fn build_stream(
         yield Ok(Event::default().event("snapshot").data(snapshot.to_string()));
         loop {
             if tokio::time::Instant::now() >= state.deadline { break; }
-            if Utc::now().timestamp() - state.issued_at > CURSOR_TTL_SECS {
+            if Timestamp::now().as_second() - state.issued_at > CURSOR_TTL_SECS {
                 yield Ok(control_event("token_expired", serde_json::json!({"resync":true})));
                 break;
             }

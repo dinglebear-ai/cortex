@@ -129,7 +129,7 @@ fn validate_time(value: &Option<String>, name: &str) -> ServiceResult<()> {
     validate_text(value, name)?;
     if value
         .as_ref()
-        .is_some_and(|v| chrono::DateTime::parse_from_rfc3339(v).is_err())
+        .is_some_and(|v| v.parse::<jiff::Timestamp>().is_err())
     {
         return Err(ServiceError::InvalidInput(format!("invalid_{name}")));
     }
@@ -139,8 +139,7 @@ fn validate_range(since: &Option<String>, until: &Option<String>) -> ServiceResu
     validate_time(since, "since")?;
     validate_time(until, "until")?;
     if let (Some(a), Some(b)) = (since, until)
-        && chrono::DateTime::parse_from_rfc3339(a).unwrap()
-            > chrono::DateTime::parse_from_rfc3339(b).unwrap()
+        && a.parse::<jiff::Timestamp>().unwrap() > b.parse::<jiff::Timestamp>().unwrap()
     {
         return Err(ServiceError::InvalidInput("invalid_time_range".into()));
     }

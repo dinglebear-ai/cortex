@@ -1,4 +1,4 @@
-use chrono::Utc;
+use jiff::Timestamp;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -126,7 +126,9 @@ fn provenance(url: &str, section: &str) -> Provenance {
     Provenance::new(
         format!("{}/graphql#{section}", url.trim_end_matches('/')),
         "source_inventory",
-        Utc::now().to_rfc3339(),
+        Timestamp::now()
+            .display_with_offset(jiff::tz::Offset::UTC)
+            .to_string(),
     )
 }
 

@@ -272,18 +272,18 @@ pub fn investigate_ai_mcp_incidents(
 
         // ── Nearby non-AI logs in the correlation window ────────────────
         let (nearby_logs, nearby_logs_truncated) = {
-            let win_from = chrono::DateTime::parse_from_rfc3339(&incident.first_seen)
+            let win_from = incident
+                .first_seen
+                .parse::<jiff::Timestamp>()
                 .map(|dt| {
-                    (dt.with_timezone(&chrono::Utc) - chrono::Duration::minutes(corr_mins))
-                        .format("%Y-%m-%dT%H:%M:%S%.3fZ")
-                        .to_string()
+                    crate::app::time::rfc3339_z(dt - jiff::SignedDuration::from_mins(corr_mins))
                 })
                 .unwrap_or_else(|_| incident.first_seen.clone());
-            let win_to = chrono::DateTime::parse_from_rfc3339(&incident.last_seen)
+            let win_to = incident
+                .last_seen
+                .parse::<jiff::Timestamp>()
                 .map(|dt| {
-                    (dt.with_timezone(&chrono::Utc) + chrono::Duration::minutes(corr_mins))
-                        .format("%Y-%m-%dT%H:%M:%S%.3fZ")
-                        .to_string()
+                    crate::app::time::rfc3339_z(dt + jiff::SignedDuration::from_mins(corr_mins))
                 })
                 .unwrap_or_else(|_| incident.last_seen.clone());
 

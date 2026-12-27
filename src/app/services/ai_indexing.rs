@@ -60,7 +60,7 @@ impl CortexService {
             .map(|raw| parse_required_timestamp(raw, "since"))
             .transpose()?
             .map(|dt| {
-                dt.timestamp_nanos_opt().ok_or_else(|| {
+                i64::try_from(dt.as_nanosecond()).map_err(|_| {
                     ServiceError::InvalidInput(
                         "since timestamp out of i64 nanoseconds range".to_string(),
                     )

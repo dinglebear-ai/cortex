@@ -183,19 +183,19 @@ pub fn host_status_label(flags: &HeartbeatStateFlags) -> &'static str {
 
 fn compute_late(received_at: &str, interval_secs: i64) -> bool {
     let interval_secs = interval_secs.max(1);
-    chrono::DateTime::parse_from_rfc3339(received_at).is_ok_and(|dt| {
-        let elapsed = chrono::Utc::now().signed_duration_since(dt.with_timezone(&chrono::Utc));
-        elapsed.num_milliseconds() > interval_secs * LATE_MULTIPLIER_MS
+    received_at.parse::<jiff::Timestamp>().is_ok_and(|dt| {
+        let elapsed = jiff::Timestamp::now().duration_since(dt);
+        elapsed.as_millis() > i128::from(interval_secs) * i128::from(LATE_MULTIPLIER_MS)
     })
 }
 
 fn compute_clock_skew(sampled_at: &str, received_at: &str) -> bool {
-    let sampled = chrono::DateTime::parse_from_rfc3339(sampled_at).ok();
-    let received = chrono::DateTime::parse_from_rfc3339(received_at).ok();
+    let sampled = sampled_at.parse::<jiff::Timestamp>().ok();
+    let received = received_at.parse::<jiff::Timestamp>().ok();
     match (sampled, received) {
         (Some(s), Some(r)) => {
-            let skew = s.with_timezone(&chrono::Utc) - r.with_timezone(&chrono::Utc);
-            skew.num_seconds().abs() > CLOCK_SKEW_THRESHOLD_SECS
+            let skew = s - r;
+            skew.as_secs().abs() > CLOCK_SKEW_THRESHOLD_SECS
         }
         _ => false,
     }

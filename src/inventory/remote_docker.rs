@@ -1,5 +1,5 @@
-use chrono::Utc;
 use futures_util::stream::{FuturesUnordered, StreamExt};
+use jiff::Timestamp;
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -316,7 +316,9 @@ fn provenance(host: &str) -> Provenance {
     Provenance::new(
         format!("{host}:docker inspect"),
         "source_inventory",
-        Utc::now().to_rfc3339(),
+        Timestamp::now()
+            .display_with_offset(jiff::tz::Offset::UTC)
+            .to_string(),
     )
 }
 

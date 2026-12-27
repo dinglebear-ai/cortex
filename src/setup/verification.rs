@@ -310,7 +310,7 @@ pub async fn verify_agent_delivery(
     }
     let result = async {
         let host_id = crate::heartbeat_agent::load_or_create_host_id(host_id_path).map_err(|_| "cannot persist stable host identity")?;
-        let sampled_at = chrono::Utc::now().timestamp_millis();
+        let sampled_at = jiff::Timestamp::now().as_millisecond();
         let payload = crate::heartbeat_agent::HeartbeatCollector::for_platform(std::env::consts::OS)
             .collect(host_id, sampled_at, Duration::from_secs(30), 0, Duration::from_secs(1), Duration::from_secs(3)).await;
         let client = reqwest::Client::builder().timeout(Duration::from_secs(10)).redirect(reqwest::redirect::Policy::none()).build().map_err(|_| "HTTP client initialization failed")?;
@@ -334,7 +334,7 @@ fn fresh_heartbeat_ack(ack: &Value) -> bool {
         && ack
             .get("received_at")
             .and_then(Value::as_str)
-            .is_some_and(|time| chrono::DateTime::parse_from_rfc3339(time).is_ok())
+            .is_some_and(|time| time.parse::<jiff::Timestamp>().is_ok())
 }
 
 #[cfg(test)]

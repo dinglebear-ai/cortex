@@ -434,7 +434,8 @@ pub(crate) async fn reconcile_one_repository_with_runner<R: GitCommandRunner>(
     if options.max_commits_per_transition == 0 {
         bail!("max_commits_per_transition must be positive");
     }
-    chrono::DateTime::parse_from_rfc3339(observed_at)
+    observed_at
+        .parse::<jiff::Timestamp>()
         .with_context(|| format!("invalid observed_at: {observed_at}"))?;
     let repository_path = fs::canonicalize(repository_path)
         .context("repository path must exist and be canonicalizable")?;

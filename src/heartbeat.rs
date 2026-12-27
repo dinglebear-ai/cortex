@@ -735,7 +735,7 @@ fn insert_heartbeat(
 ) -> Result<HeartbeatIngestResponse, HeartbeatIngestError> {
     // Stamped before the (possibly retried) acquisition so `received_at`
     // stays the arrival time, not the time the writer slot came free.
-    let received_at = chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string();
+    let received_at = format!("{:.0}", jiff::Timestamp::now());
     let mut conn = acquire_write_conn(pool)?;
     Ok(write_heartbeat(&mut conn, request, source_ip, received_at)?)
 }

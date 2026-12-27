@@ -1,5 +1,5 @@
 use anyhow::{Context, Result};
-use chrono::Utc;
+use jiff::Timestamp;
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
 use std::fs::File;
@@ -109,7 +109,9 @@ fn normalize_service(
         provenance: Provenance::new(
             source_path.to_string(),
             "source_inventory",
-            Utc::now().to_rfc3339(),
+            Timestamp::now()
+                .display_with_offset(jiff::tz::Offset::UTC)
+                .to_string(),
         ),
         host: source_host,
         image: None,
@@ -233,7 +235,7 @@ fn push_port(
 fn artifact_id(source: &str) -> String {
     use sha2::{Digest, Sha256};
     let digest = Sha256::digest(source.as_bytes());
-    let digest_hex = format!("{digest:x}");
+    let digest_hex = hex::encode(digest);
     format!("adguard:{}", &digest_hex[..32])
 }
 

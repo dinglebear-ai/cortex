@@ -3,7 +3,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::Result;
-use chrono::{SecondsFormat, Utc};
+use jiff::Timestamp;
 use tokio::time::sleep;
 
 use super::syslog_sender::{PRI_LOCAL0_INFO, SyslogSender, format_rfc5424};
@@ -99,7 +99,7 @@ pub async fn run_file_forwarder(
             },
             None => parse_syslog_line(raw, fallback_hostname),
         };
-        let timestamp = Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true);
+        let timestamp = crate::app::time::rfc3339_z(Timestamp::now());
         let forwarded = format_rfc5424(
             PRI_LOCAL0_INFO,
             &timestamp,

@@ -28,11 +28,10 @@ impl AnchorWindow {
         last: &str,
         window_secs: i64,
     ) -> Self {
-        let to = chrono::DateTime::parse_from_rfc3339(last)
+        let to = last
+            .parse::<jiff::Timestamp>()
             .map(|dt| {
-                (dt.with_timezone(&chrono::Utc) + chrono::Duration::seconds(window_secs))
-                    .format("%Y-%m-%dT%H:%M:%S%.3fZ")
-                    .to_string()
+                crate::app::time::rfc3339_z(dt + jiff::SignedDuration::from_secs(window_secs))
             })
             .unwrap_or_else(|_| last.to_string());
         Self {

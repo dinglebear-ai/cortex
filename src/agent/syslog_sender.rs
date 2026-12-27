@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use anyhow::{Result, anyhow};
-use chrono::Utc;
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use tokio::sync::{Notify, mpsc, oneshot};
 
@@ -227,11 +227,10 @@ impl SyslogSender {
             .iter()
             .map(|record| record.observed_at.as_str())
             .chain(state.spool.gaps.iter().map(|gap| gap.observed_at.as_str()))
-            .filter_map(|value| chrono::DateTime::parse_from_rfc3339(value).ok())
-            .map(|value| value.with_timezone(&Utc))
+            .filter_map(|value| value.parse::<jiff::Timestamp>().ok())
             .min();
         let oldest_age_secs =
-            oldest_at.map(|at| Utc::now().signed_duration_since(at).num_seconds().max(0) as u64);
+            oldest_at.map(|at| Timestamp::now().duration_since(at).as_secs().max(0) as u64);
         SyslogForwardStatus {
             queued_records: state.spool.records.len(),
             queued_bytes: state

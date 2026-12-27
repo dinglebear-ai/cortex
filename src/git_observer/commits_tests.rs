@@ -273,7 +273,7 @@ fn real_git_batch_parses_merge_binary_and_rename_exactly() {
     assert_eq!(merge.changed_files, 1);
     assert_eq!(merge.changed_paths[0].path, b"feature.txt");
 
-    let expected_hash = format!("{:x}", Sha256::digest(b"fixture@example.invalid"));
+    let expected_hash = hex::encode(Sha256::digest(b"fixture@example.invalid"));
     assert!(commits.iter().all(|commit| {
         commit.author_name.as_deref() == Some(AUTHOR_NAME)
             && commit.author_email_hash.as_deref() == Some(expected_hash.as_str())

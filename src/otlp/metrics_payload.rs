@@ -101,7 +101,7 @@ pub(super) struct PointKeyParts<'a> {
 
 pub(super) fn point_key(parts: PointKeyParts<'_>) -> String {
     let resource_encoded = parts.resource.to_string();
-    let resource_fingerprint = format!("{:x}", Sha256::digest(resource_encoded.as_bytes()));
+    let resource_fingerprint = hex::encode(Sha256::digest(resource_encoded.as_bytes()));
     let mut hasher = Sha256::new();
     for component in [
         resource_fingerprint,
@@ -123,7 +123,7 @@ pub(super) fn point_key(parts: PointKeyParts<'_>) -> String {
     ] {
         hash_component(&mut hasher, &component);
     }
-    format!("{:x}", hasher.finalize())
+    hex::encode(hasher.finalize())
 }
 
 fn hash_component(hasher: &mut Sha256, value: &str) {

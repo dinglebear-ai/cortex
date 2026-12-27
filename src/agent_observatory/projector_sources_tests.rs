@@ -1002,7 +1002,7 @@ fn legacy_projected_mcp_orphan_repair_emits_one_fresh_correction_receipt() {
             [after.0], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         ).unwrap();
         assert_eq!(kind, "run.updated");
-        assert!(chrono::DateTime::parse_from_rfc3339(&expires_at).unwrap() > chrono::Utc::now());
+        assert!(expires_at.parse::<jiff::Timestamp>().unwrap() > jiff::Timestamp::now());
         let payload: serde_json::Value = serde_json::from_str(&payload).unwrap();
         assert_eq!(payload["changed"][0], "mcp_identity");
         let event_id = payload["event_id"]

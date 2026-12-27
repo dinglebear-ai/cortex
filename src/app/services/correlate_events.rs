@@ -39,13 +39,13 @@ impl CortexService {
                     let dt = parse_required_timestamp(&top.first_seen, "reference_time")?;
                     (dt, rfc3339_z(dt), Some(SearchedSessionEntry::from(top)))
                 } else {
-                    let now = Utc::now();
+                    let now = Timestamp::now();
                     (now, rfc3339_z(now), None)
                 }
             }
         };
 
-        let delta = TimeDelta::try_minutes(i64::from(window))
+        let delta = SignedDuration::try_from_mins(i64::from(window))
             .ok_or_else(|| ServiceError::InvalidInput("duration overflow".into()))?;
         let from = rfc3339_z(ref_dt - delta);
         let to = rfc3339_z(ref_dt + delta);

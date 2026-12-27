@@ -249,7 +249,7 @@ pub(super) fn canonical_or_prunable(
 }
 
 pub(super) fn sha256_hex(value: &[u8]) -> String {
-    format!("{:x}", Sha256::digest(value))
+    hex::encode(Sha256::digest(value))
 }
 
 pub(super) fn parse_branch_name(value: &str) -> Option<String> {

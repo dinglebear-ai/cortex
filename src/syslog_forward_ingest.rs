@@ -299,7 +299,7 @@ fn invalid_gap(gap: &SyslogForwardGap) -> bool {
 }
 
 fn valid_observed_at(value: &str) -> bool {
-    !value.is_empty() && value.len() <= 64 && chrono::DateTime::parse_from_rfc3339(value).is_ok()
+    !value.is_empty() && value.len() <= 64 && value.parse::<jiff::Timestamp>().is_ok()
 }
 
 #[path = "syslog_forward_ingest/persistence.rs"]

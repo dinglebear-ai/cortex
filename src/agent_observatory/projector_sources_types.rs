@@ -5,7 +5,7 @@ use crate::db::agent_observatory::{
     AgentOtelMetricSourceRow, AgentOtelSpanSourceRow, AgentRepositoryObservationSourceRow,
     AgentSkillSourceRow, AgentSourceKind, AgentSourceRecord,
 };
-use chrono::{SecondsFormat, Utc};
+use jiff::Timestamp;
 use serde_json::{Value, json};
 
 pub(super) const MAX_SUMMARY_BYTES: usize = 1024;
@@ -308,8 +308,10 @@ fn llm_parts(row: &AgentLlmSourceRow) -> ProjectionParts {
 }
 
 fn rfc3339_from_nanos(value: i64) -> String {
-    chrono::DateTime::<Utc>::from_timestamp_nanos(value)
-        .to_rfc3339_opts(SecondsFormat::Millis, true)
+    Timestamp::from_nanosecond(i128::from(value))
+        .expect("i64 nanoseconds are in range")
+        .strftime("%Y-%m-%dT%H:%M:%S%.3fZ")
+        .to_string()
 }
 
 fn otlp_span_parts(row: &AgentOtelSpanSourceRow) -> ProjectionParts {

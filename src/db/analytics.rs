@@ -1378,16 +1378,14 @@ pub fn silent_hosts(pool: &DbPool, cutoff: &str, now_unix: i64) -> Result<Vec<Si
         .into_iter()
         .filter(|h| h.last_seen.as_str() < cutoff)
         .map(|h| {
-            let typical_interval_secs = compute_interval(&h.first_seen, &h.last_seen, h.log_count);
-            let silent_for_secs = chrono::DateTime::parse_from_rfc3339(&h.last_seen)
-                .map(|dt| now_unix - dt.timestamp())
-                .unwrap_or(0);
+            let last_seen = h.last_seen.parse::<jiff::Timestamp>();
+            let silent_for_secs = last_seen.map(|dt| now_unix - dt.as_second()).unwrap_or(0);
             SilentHostEntry {
+                typical_interval_secs: compute_interval(&h.first_seen, &h.last_seen, h.log_count),
                 hostname: h.hostname,
                 first_seen: h.first_seen,
                 last_seen: h.last_seen,
                 log_count: h.log_count,
-                typical_interval_secs,
                 silent_for_secs,
             }
         })
@@ -1401,9 +1399,9 @@ fn compute_interval(first: &str, last: &str, count: i64) -> Option<f64> {
     if count < 2 {
         return None;
     }
-    let f = chrono::DateTime::parse_from_rfc3339(first).ok()?;
-    let l = chrono::DateTime::parse_from_rfc3339(last).ok()?;
-    let span = (l - f).num_seconds() as f64;
+    let f = first.parse::<jiff::Timestamp>().ok()?;
+    let l = last.parse::<jiff::Timestamp>().ok()?;
+    let span = (l - f).as_secs() as f64;
     if span <= 0.0 {
         return None;
     }

@@ -1,4 +1,4 @@
-use chrono::Utc;
+use jiff::Timestamp;
 use tracing::{debug, warn};
 
 use crate::db;
@@ -170,11 +170,8 @@ pub(crate) fn parse_syslog(raw: &str, source_ip: String) -> db::LogBatchEntry {
 
     let timestamp = msg
         .timestamp
-        .map(|dt| {
-            dt.with_timezone(&Utc)
-                .to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
-        })
-        .unwrap_or_else(|| Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true));
+        .map(|dt| format!("{:.3}", dt.timestamp()))
+        .unwrap_or_else(|| crate::app::time::rfc3339_z(Timestamp::now()));
 
     let raw_hostname = msg.hostname.map(|h| h.to_string()).unwrap_or_default();
     let raw_app_name = msg.appname.map(|a| a.to_string());

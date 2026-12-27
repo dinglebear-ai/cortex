@@ -2845,9 +2845,11 @@ pub fn search_ai_incidents(pool: &DbPool, params: &AiIncidentParams) -> Result<A
 
     for row in candidate_rows.iter().take(CANDIDATE_CAP) {
         // Parse timestamp to unix seconds for bucketing.
-        let bucket = chrono::DateTime::parse_from_rfc3339(&row.timestamp)
+        let bucket = row
+            .timestamp
+            .parse::<jiff::Timestamp>()
             .map(|dt| {
-                let secs = dt.timestamp();
+                let secs = dt.as_second();
                 (secs / window_secs) * window_secs
             })
             .unwrap_or(0);
@@ -2878,11 +2880,13 @@ pub fn search_ai_incidents(pool: &DbPool, params: &AiIncidentParams) -> Result<A
 
                 // duration in seconds
                 let duration_secs = {
-                    let t0 = chrono::DateTime::parse_from_rfc3339(&first_seen)
-                        .map(|dt| dt.timestamp())
+                    let t0 = first_seen
+                        .parse::<jiff::Timestamp>()
+                        .map(|dt| dt.as_second())
                         .unwrap_or(0);
-                    let t1 = chrono::DateTime::parse_from_rfc3339(&last_seen)
-                        .map(|dt| dt.timestamp())
+                    let t1 = last_seen
+                        .parse::<jiff::Timestamp>()
+                        .map(|dt| dt.as_second())
                         .unwrap_or(0);
                     (t1 - t0).max(0)
                 };
@@ -3180,21 +3184,16 @@ pub fn investigate_ai_incidents(
         // Nearby non-AI logs in the correlation window.
         let (nearby_logs, nearby_logs_truncated) = {
             // Window: corr_mins before first_seen through corr_mins after last_seen.
-            let win_from = chrono::DateTime::parse_from_rfc3339(&incident.first_seen)
-                .map(|dt| {
-                    use chrono::Duration;
-                    (dt.with_timezone(&chrono::Utc) - Duration::minutes(corr_mins))
-                        .format("%Y-%m-%dT%H:%M:%S%.3fZ")
-                        .to_string()
-                })
+            let window = jiff::SignedDuration::from_mins(corr_mins);
+            let win_from = incident
+                .first_seen
+                .parse::<jiff::Timestamp>()
+                .map(|dt| crate::app::time::rfc3339_z(dt - window))
                 .unwrap_or_else(|_| incident.first_seen.clone());
-            let win_to = chrono::DateTime::parse_from_rfc3339(&incident.last_seen)
-                .map(|dt| {
-                    use chrono::Duration;
-                    (dt.with_timezone(&chrono::Utc) + Duration::minutes(corr_mins))
-                        .format("%Y-%m-%dT%H:%M:%S%.3fZ")
-                        .to_string()
-                })
+            let win_to = incident
+                .last_seen
+                .parse::<jiff::Timestamp>()
+                .map(|dt| crate::app::time::rfc3339_z(dt + window))
                 .unwrap_or_else(|_| incident.last_seen.clone());
 
             let mut stmt = conn.prepare(

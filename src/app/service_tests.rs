@@ -2404,10 +2404,10 @@ async fn timeline_applies_default_lookback_only_when_from_and_to_both_absent() {
     // whenever `to` is supplied — preserving the zl9y guard against injecting a
     // `from` that would create an impossible range.
     let (service, pool, _dir) = test_service();
-    let now = chrono::Utc::now();
-    let fmt = |dt: chrono::DateTime<chrono::Utc>| dt.format("%Y-%m-%dT%H:%M:%S%.3fZ").to_string();
-    let recent = fmt(now - chrono::Duration::days(2));
-    let old = fmt(now - chrono::Duration::days(400));
+    let now = jiff::Timestamp::now();
+    let fmt = |dt: jiff::Timestamp| crate::app::time::rfc3339_z(dt);
+    let recent = fmt(now - jiff::SignedDuration::from_hours(24 * 2));
+    let old = fmt(now - jiff::SignedDuration::from_hours(24 * 400));
     insert_logs_batch(
         &pool,
         &[
@@ -2445,7 +2445,7 @@ async fn timeline_applies_default_lookback_only_when_from_and_to_both_absent() {
     // no default `from` was injected. If the guard regressed (default applied
     // whenever from is None), the range would be [now-30d, now-1d] and the old
     // log would drop, yielding 1 instead of 2.
-    let to = fmt(now - chrono::Duration::days(1));
+    let to = fmt(now - jiff::SignedDuration::from_hours(24));
     let resp2 = service
         .timeline(TimelineRequest {
             bucket: Some("day".into()),
