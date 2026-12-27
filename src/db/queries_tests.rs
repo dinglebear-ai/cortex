@@ -2988,6 +2988,7 @@ fn stale_check_only_replaces_changed_sessions_and_rebuilds_after_retention() {
         BEGIN INSERT INTO touched VALUES (new.ai_session_id); END;",
     )
     .unwrap();
+    drop(conn);
     let event = make_ai_entry(
         "2026-04-01T00:00:00Z",
         "host0",
@@ -3001,6 +3002,7 @@ fn stale_check_only_replaces_changed_sessions_and_rebuilds_after_retention() {
         refresh_ai_session_rollup_if_stale(&pool).unwrap(),
         RollupRefresh::Refreshed { row_count: 12 }
     );
+    let conn = pool.get().unwrap();
     let touched: String = conn
         .query_row("SELECT group_concat(session) FROM touched", [], |r| {
             r.get(0)
@@ -3020,11 +3022,13 @@ fn stale_check_only_replaces_changed_sessions_and_rebuilds_after_retention() {
     // New inserts can mask a deletion even when the net row count grows.
     conn.execute("DELETE FROM logs WHERE ai_session_id='sess-1'", [])
         .unwrap();
+    drop(conn);
     insert_logs_batch(&pool, &vec![event; 5]).unwrap();
     assert_eq!(
         refresh_ai_session_rollup_if_stale(&pool).unwrap(),
         RollupRefresh::Refreshed { row_count: 11 }
     );
+    let conn = pool.get().unwrap();
     let missing: bool = conn
         .query_row(
             "SELECT NOT EXISTS(SELECT 1 FROM ai_session_rollup WHERE ai_session_id='sess-1')",
