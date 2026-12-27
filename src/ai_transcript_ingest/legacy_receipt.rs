@@ -480,19 +480,12 @@ fn insert_envelopes_with_identity(
         }
 
         let entry = to_log_batch_entry(envelope.clone(), display_identity, &peer);
-        let (log_id, disposition) =
+        let (log_id, disposition, fingerprint_matched) =
             match replay::retained_log(&tx, &envelope, &entry, receipt_namespace, shared_bearer)? {
-                Some((_, true)) => {
-                    receipts.push(AiTranscriptReceipt {
-                        source_record_id: envelope.source_record_id,
-                        disposition: ReceiptDisposition::Duplicate,
-                    });
-                    continue;
-                }
-                Some((id, false)) => (id, ReceiptDisposition::Duplicate),
+                Some((id, has_receipt)) => (id, ReceiptDisposition::Duplicate, has_receipt),
                 None => {
                     let ids = db::insert_logs_batch_in_tx(&tx, &[&entry])?;
-                    (ids[0], ReceiptDisposition::Accepted)
+                    (ids[0], ReceiptDisposition::Accepted, false)
                 }
             };
         if disposition == ReceiptDisposition::Accepted {
@@ -514,6 +507,10 @@ fn insert_envelopes_with_identity(
                 .collect::<Vec<_>>();
                 db::insert_skill_events_in_tx(&tx, &events)?;
             }
+        }
+        // Expired receipts cannot prove which structured events were stored.
+        // Reuse the same idempotent insert as base-envelope enrichment.
+        if !fingerprint_matched {
             let context = ForwardedEventContext {
                 log_id,
                 ai_tool: entry.ai_tool.clone().unwrap_or_default(),

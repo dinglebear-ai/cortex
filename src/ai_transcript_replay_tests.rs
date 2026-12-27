@@ -659,6 +659,18 @@ fn historical_replay_after_file_replacement_requires_identical_evidence() {
         assert_eq!(receipt.source_record_id, id);
         assert_eq!(receipt.disposition, ReceiptDisposition::Duplicate);
     }
+    let mut conflict = replay.clone();
+    conflict["envelope"]["message"] = "conflicting replacement".into();
+    assert!(
+        insert_envelopes_with_receipts(
+            &pool,
+            vec![serde_json::from_value(conflict).unwrap()],
+            "first".to_owned(),
+            SocketAddr::from(([127, 0, 0, 1], 41000)),
+        )
+        .unwrap_err()
+        .is::<IdempotencyConflict>()
+    );
     assert_eq!(
         send(original, "first").disposition,
         ReceiptDisposition::Duplicate
@@ -718,10 +730,6 @@ fn historical_replay_after_shared_receipt_expiry_rebinds_the_retained_log() {
     record["envelope"]["source"]["provider"] = "codex".into();
     record["envelope"]["event_kind"] = json!("codex_skill_read");
     record["envelope"]["message"] = json!(r#"{"cortex_skill_read":"review"}"#);
-    record["envelope"]["mcp_events"] = json!([{
-        "call_id": format!("sha256:{}", "3".repeat(64)),
-        "tool_name": "mcp__labby__search", "event_kind": "call"
-    }]);
     let shared = ForwardingPrincipal::SharedBearer;
     assert_eq!(
         send(&record, shared.clone()).unwrap().disposition,
@@ -746,11 +754,13 @@ fn historical_replay_after_shared_receipt_expiry_rebinds_the_retained_log() {
             .disposition,
         ReceiptDisposition::Accepted
     );
+    record["envelope"]["mcp_events"] = json!([{
+        "call_id": format!("sha256:{}", "3".repeat(64)),
+        "tool_name": "mcp__labby__search", "event_kind": "call"
+    }]);
     conn.execute_batch(
         "CREATE TRIGGER reject_skill BEFORE INSERT ON ai_skill_events
-         BEGIN SELECT RAISE(ABORT, 'duplicate skill'); END;
-         CREATE TRIGGER reject_mcp BEFORE INSERT ON ai_mcp_events
-         BEGIN SELECT RAISE(ABORT, 'duplicate MCP event'); END;",
+         BEGIN SELECT RAISE(ABORT, 'duplicate skill'); END;",
     )
     .unwrap();
     for _ in 0..2 {
@@ -758,6 +768,15 @@ fn historical_replay_after_shared_receipt_expiry_rebinds_the_retained_log() {
         assert_eq!(receipt.source_record_id, id);
         assert_eq!(receipt.disposition, ReceiptDisposition::Duplicate);
     }
+    assert_eq!(
+        conn.query_row(
+            "SELECT count(*) FROM ai_mcp_events WHERE call_log_id=?1",
+            [original],
+            |r| r.get::<_, i64>(0)
+        )
+        .unwrap(),
+        1
+    );
     let rebound: i64 = conn
         .query_row(
             "SELECT log_id FROM ai_transcript_forward_receipts WHERE source_record_id = ?1",

@@ -3664,6 +3664,15 @@ pub fn init_pool(config: &StorageConfig) -> Result<DbPool> {
         tx.commit()?;
     }
 
+    if !migration_applied(&conn, 65)? {
+        let tx = conn.transaction()?;
+        if table_exists(&tx, "ai_transcript_forward_receipts")? {
+            tx.execute_batch(include_str!("transcript_receipts_65.sql"))?;
+        }
+        tx.execute("INSERT INTO schema_migrations(version) VALUES(65)", [])?;
+        tx.commit()?;
+    }
+
     // Recreate additive expiry coupling after historical dependency repair.
     super::host_attribution::install_lineage_expiry_trigger(&conn)?;
 
