@@ -29,7 +29,9 @@ pub(super) async fn send_records(
             "one ai transcript evidence record exceeded bounded request budget"
         );
         let separator_bytes = usize::from(!batch.is_empty());
-        if batch_bytes + separator_bytes + record_bytes > MAX_FORWARD_BODY_BYTES {
+        if batch.len() >= MAX_RECORDS_PER_POST
+            || batch_bytes + separator_bytes + record_bytes > MAX_FORWARD_BODY_BYTES
+        {
             send_record_batch(config, client, std::mem::take(&mut batch)).await?;
             batch_bytes = empty_request_bytes;
         }

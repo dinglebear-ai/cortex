@@ -39,11 +39,11 @@ use crate::ai_transcript_ingest::{
 };
 use crate::scanner;
 
-/// Cap on the *aggregate* batch per scan cycle, across every transcript file
-/// combined — stays comfortably under the server's `MAX_RECORDS_PER_BATCH`
-/// (2,000) and any fronting proxy's request-size limit. A backlog larger
-/// than this drains over several poll cycles instead of one oversized POST.
+/// Aggregate discovery budget across all files in one scan cycle.
 const MAX_BATCH_RECORDS: usize = 500;
+/// Each POST holds the receiver's SQLite writer for one transaction. Give
+/// heartbeats a chance to write even when a backlog fits the byte limit.
+const MAX_RECORDS_PER_POST: usize = 50;
 /// Local transcript input is hostile filesystem data. Bound both discovery
 /// and individual reads before parsing so one malformed session cannot wedge
 /// the agent's recurring forwarder.
@@ -56,9 +56,6 @@ const MAX_TRANSCRIPT_FILE_BYTES: u64 = 1024 * 1024;
 const MAX_JSONL_LINE_BYTES: usize = 8 * 1024 * 1024;
 const OVERSIZED_JSONL_GAP_RECORD: &str =
     r#"{"type":"status","message":"[Cortex skipped an oversized transcript record]"}"#;
-// At 500 records, a 3 KiB message can at worst double while JSON escaping.
-// Together with the explicitly bounded scalar fields below, that remains
-// under the receiver's 4 MiB request budget without an unbounded retry loop.
 const MAX_FORWARDED_MESSAGE_BYTES: usize = 3_000;
 const MAX_FORWARDED_IDENTIFIER_BYTES: usize = 512;
 const MAX_FORWARDED_TIMESTAMP_BYTES: usize = 128;
