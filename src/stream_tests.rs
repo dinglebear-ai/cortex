@@ -163,7 +163,7 @@ fn durable_query_is_ordered_bounded_and_exposes_retention_floor() {
 
 #[test]
 fn cursor_tamper_future_skew_and_key_rotation_fail_closed() {
-    let now = Utc::now().timestamp();
+    let now = Timestamp::now().as_second();
     let encoded = encode_cursor(42, "test:alice", "filters", now);
     let mut bytes = hex::decode(&encoded).unwrap();
     let index = bytes.len() / 2;
@@ -180,7 +180,7 @@ fn cursor_tamper_future_skew_and_key_rotation_fail_closed() {
         now + CURSOR_CLOCK_SKEW_SECS + 1,
     );
     let decoded = decode_cursor(&future).unwrap();
-    assert!(Utc::now().timestamp() - decoded.issued_at < -CURSOR_CLOCK_SKEW_SECS);
+    assert!(Timestamp::now().as_second() - decoded.issued_at < -CURSOR_CLOCK_SKEW_SECS);
 }
 
 #[test]
@@ -360,7 +360,7 @@ async fn cross_principal_and_expired_cursors_are_rejected_before_streaming() {
         severity: None,
     };
     let filters = fingerprint(&request).unwrap();
-    let other = encode_cursor(1, "test:bob", &filters, Utc::now().timestamp());
+    let other = encode_cursor(1, "test:bob", &filters, Timestamp::now().as_second());
     let result = log_stream(
         service.clone(),
         auth("alice"),
@@ -377,7 +377,7 @@ async fn cross_principal_and_expired_cursors_are_rejected_before_streaming() {
         1,
         "test:alice",
         &filters,
-        Utc::now().timestamp() - CURSOR_TTL_SECS - 1,
+        Timestamp::now().as_second() - CURSOR_TTL_SECS - 1,
     );
     let result = log_stream(
         service,
@@ -430,7 +430,12 @@ async fn retained_cursor_resumes_after_service_restart_and_gap_fails_closed() {
         severity: None,
     };
     let filters = fingerprint(&request).unwrap();
-    let cursor = encode_cursor(first_id, "test:alice", &filters, Utc::now().timestamp());
+    let cursor = encode_cursor(
+        first_id,
+        "test:alice",
+        &filters,
+        Timestamp::now().as_second(),
+    );
     let restarted = CortexService::new(
         pool.clone(),
         crate::config::StorageConfig::for_test(_dir.path().join("service.db")),
@@ -455,7 +460,7 @@ async fn retained_cursor_resumes_after_service_restart_and_gap_fails_closed() {
         .unwrap()
         .execute("DELETE FROM logs WHERE id = ?1", [first_id])
         .unwrap();
-    let stale = encode_cursor(0, "test:alice", &filters, Utc::now().timestamp());
+    let stale = encode_cursor(0, "test:alice", &filters, Timestamp::now().as_second());
     let result = log_stream(
         service,
         auth("alice"),

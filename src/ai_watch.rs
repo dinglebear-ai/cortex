@@ -318,7 +318,10 @@ fn overflow_rescan_since(now: SystemTime) -> SystemTime {
 }
 
 fn system_time_to_rfc3339(time: SystemTime) -> String {
-    chrono::DateTime::<chrono::Utc>::from(time).to_rfc3339_opts(chrono::SecondsFormat::Nanos, true)
+    jiff::Timestamp::try_from(time)
+        .expect("file time in range")
+        .strftime("%Y-%m-%dT%H:%M:%S%.9fZ")
+        .to_string()
 }
 
 async fn process_pending(

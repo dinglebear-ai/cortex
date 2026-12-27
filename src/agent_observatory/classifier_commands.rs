@@ -104,7 +104,7 @@ fn consistent(primary: Option<&str>, metadata: &str) -> bool {
 }
 
 fn parse_timestamp(value: &str) -> bool {
-    chrono::DateTime::parse_from_rfc3339(value).is_ok()
+    value.parse::<jiff::Timestamp>().is_ok()
 }
 
 fn truncate_utf8(value: &str, max_bytes: usize) -> (String, bool) {
@@ -204,9 +204,12 @@ fn classify_agent_command(
     }
     let finished_at =
         text(command.get("finished_at")).ok_or(CommandSkipReason::InvalidFinishedAt)?;
-    let finished = chrono::DateTime::parse_from_rfc3339(finished_at)
+    let finished = finished_at
+        .parse::<jiff::Timestamp>()
         .map_err(|_| CommandSkipReason::InvalidFinishedAt)?;
-    let started = chrono::DateTime::parse_from_rfc3339(&row.timestamp)
+    let started = row
+        .timestamp
+        .parse::<jiff::Timestamp>()
         .map_err(|_| CommandSkipReason::InvalidTimestamp)?;
     if finished < started {
         return Err(CommandSkipReason::InvalidFinishedAt);

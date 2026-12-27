@@ -2396,14 +2396,12 @@ fn accept_metadata_field(
 
 fn normalize_timestamp(timestamp: Option<&str>) -> Result<String> {
     match timestamp {
-        Some(value) => Ok(chrono::DateTime::parse_from_rfc3339(value)
+        Some(value) => Ok(value
+            .parse::<jiff::Timestamp>()
             .with_context(|| format!("invalid transcript timestamp: {value}"))?
-            .with_timezone(&chrono::Utc)
-            .format("%Y-%m-%dT%H:%M:%S%.3fZ")
+            .strftime("%Y-%m-%dT%H:%M:%S%.3fZ")
             .to_string()),
-        None => Ok(chrono::Utc::now()
-            .format("%Y-%m-%dT%H:%M:%S%.3fZ")
-            .to_string()),
+        None => Ok(crate::app::time::rfc3339_z(jiff::Timestamp::now())),
     }
 }
 
@@ -2731,5 +2729,5 @@ pub(crate) fn hash_text(text: &str) -> String {
 
     let mut hasher = Sha256::new();
     hasher.update(text.as_bytes());
-    format!("{:x}", hasher.finalize())
+    hex::encode(hasher.finalize())
 }

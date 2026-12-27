@@ -1085,7 +1085,7 @@ fn systemctl_unix_timestamp(service: &str) -> Option<String> {
         return None;
     };
     let secs: i64 = stripped.split('.').next()?.parse().ok()?;
-    let dt = chrono::DateTime::<chrono::Utc>::from_timestamp(secs, 0)?;
+    let dt = jiff::Timestamp::from_second(secs).ok()?;
     Some(crate::app::time::rfc3339_z(dt))
 }
 
@@ -1103,7 +1103,7 @@ pub(crate) fn parse_systemctl_timestamp_utc(raw: &str) -> Option<String> {
         return None;
     }
     let (prefix, tz) = raw.rsplit_once(' ')?;
-    let naive = chrono::NaiveDateTime::parse_from_str(prefix, "%a %Y-%m-%d %H:%M:%S").ok()?;
+    let naive = jiff::civil::DateTime::strptime("%a %Y-%m-%d %H:%M:%S", prefix).ok()?;
     let offset_seconds = match tz {
         "UTC" | "GMT" | "Z" => 0,
         "EST" => -5 * 3600,
@@ -1116,8 +1116,8 @@ pub(crate) fn parse_systemctl_timestamp_utc(raw: &str) -> Option<String> {
         "PDT" => -7 * 3600,
         _ => return None,
     };
-    let utc = naive - chrono::TimeDelta::seconds(i64::from(offset_seconds));
-    let dt = chrono::DateTime::<chrono::Utc>::from_naive_utc_and_offset(utc, chrono::Utc);
+    let offset = jiff::tz::Offset::from_seconds(offset_seconds).ok()?;
+    let dt = offset.to_timestamp(naive).ok()?;
     Some(crate::app::time::rfc3339_z(dt))
 }
 

@@ -72,7 +72,9 @@ fn journal_realtime_timestamp(micros: &str) -> Option<String> {
     let micros = micros.parse::<i64>().ok()?;
     let secs = micros.div_euclid(1_000_000);
     let nanos = micros.rem_euclid(1_000_000) as u32 * 1_000;
-    chrono::DateTime::<chrono::Utc>::from_timestamp(secs, nanos).map(time::rfc3339_z)
+    jiff::Timestamp::new(secs, nanos as i32)
+        .ok()
+        .map(time::rfc3339_z)
 }
 
 /// callers can invoke it without standing up a [`CortexService`] (and the
@@ -97,14 +99,14 @@ pub async fn run_service_logs(
     if let Some(from) = &req.since {
         // Validate as RFC 3339 before passing to journalctl to prevent
         // argument injection (e.g. "--rotate", "--vacuum-size=1").
-        chrono::DateTime::parse_from_rfc3339(from).map_err(|_| {
+        from.parse::<jiff::Timestamp>().map_err(|_| {
             ServiceError::InvalidInput(format!("invalid `since` timestamp: {from}"))
         })?;
         args.push("--since".to_string());
         args.push(from.clone());
     }
     if let Some(to) = &req.until {
-        chrono::DateTime::parse_from_rfc3339(to)
+        to.parse::<jiff::Timestamp>()
             .map_err(|_| ServiceError::InvalidInput(format!("invalid `until` timestamp: {to}")))?;
         args.push("--until".to_string());
         args.push(to.clone());

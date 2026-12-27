@@ -12,7 +12,7 @@ The current versions and feature selections live in [Cargo.toml](../../Cargo.tom
 
 Rust supplies the shared library and `cortex` binary. Tokio handles asynchronous listeners, channels, cancellation, and task supervision. Its features are explicitly selected in Cargo rather than enabled with `full`; blocking database work uses the established blocking/service helpers. Memory safety is not a guarantee against overload or dropped UDP input.
 
-Axum and Tower compose the HTTP surfaces. RMCP provides the MCP adapter and transport; the workspace pins `rmcp = "=3.1.0"`. The HTTP MCP service uses stateless JSON responses. Application configuration and `lab-auth` implement authentication policies; do not describe all routes as one constant-time static-token check.
+Axum and Tower compose the HTTP surfaces. RMCP provides the MCP adapter and transport; the workspace pins `rmcp = "=3.17.0"`. The HTTP MCP service uses stateless JSON responses. Application configuration and `lab-auth` implement authentication policies; do not describe all routes as one constant-time static-token check.
 
 ## Evidence storage
 
@@ -22,7 +22,7 @@ The shared `CortexService` boundary keeps query validation and limits consistent
 
 ## Parsing and observability
 
-`syslog_loose` handles lenient syslog parsing. Serde, serde_json, TOML, and the OTLP/protobuf types handle their respective formats. Provider-local transcript parsers are described by `src/scanner/providers.rs`, including unsupported/partial evidence lanes. Chrono handles time values; structured `tracing` and configured filters support diagnostics. Typed errors and `anyhow` serve different layers of error handling.
+`syslog_loose` handles lenient syslog parsing. Serde, serde_json, TOML, and the OTLP/protobuf types handle their respective formats. Provider-local transcript parsers are described by `src/scanner/providers.rs`, including unsupported/partial evidence lanes. Jiff handles time values; structured `tracing` and configured filters support diagnostics. Typed errors and `anyhow` serve different layers of error handling.
 
 ## Browser and packaging
 

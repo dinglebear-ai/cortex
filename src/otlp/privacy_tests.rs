@@ -45,7 +45,10 @@ fn default_privacy_redacts_genai_content_identity_and_hashes_email() {
         assert_eq!(out[key], REDACTED);
     }
     assert_eq!(out["project.path"], "/workspace/cortex");
-    let expected = format!("sha256:{:x}", Sha256::digest(b"alice@example.invalid"));
+    let expected = format!(
+        "sha256:{}",
+        hex::encode(Sha256::digest(b"alice@example.invalid"))
+    );
     assert_eq!(out["user.email"], expected);
     let encoded = out.to_string();
     for secret in [

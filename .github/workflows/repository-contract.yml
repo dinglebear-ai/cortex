@@ -19,7 +19,7 @@ jobs:
     permissions:
       contents: read
     # Keep the immutable shared implementation on a hosted runner. Cortex
-    # replaces only its legacy CLAUDE-canonical rule with the tested AGENTS rule.
+    # enforces its own instruction, Rust pin and native ARM rules.
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

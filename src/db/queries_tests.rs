@@ -3384,9 +3384,9 @@ fn bench_seed_rows(pool: &DbPool, n: usize) {
                 // date rollover). Monotonic in `x` => each session's MAX(ts) is
                 // globally unique (no last_seen ties), so the rollup vs live
                 // top-N comparison is deterministic at the LIMIT boundary.
-                let base = chrono::DateTime::parse_from_rfc3339("2026-01-01T00:00:00Z").unwrap();
-                let dt = base + chrono::TimeDelta::seconds(x as i64);
-                let ts = dt.format("%Y-%m-%dT%H:%M:%SZ").to_string();
+                let base = "2026-01-01T00:00:00Z".parse::<jiff::Timestamp>().unwrap();
+                let dt = base + jiff::SignedDuration::from_secs(x as i64);
+                let ts = dt.strftime("%Y-%m-%dT%H:%M:%SZ").to_string();
                 let recv = ts.clone();
                 let host = format!("host{:02}", x % 25);
                 let app = format!("app{:02}", x % 60);

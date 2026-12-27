@@ -1,6 +1,6 @@
 //! Bounded parser for exact Git commit metadata and numstat summaries.
 
-use chrono::{DateTime, SecondsFormat};
+use jiff::Timestamp;
 use sha2::{Digest, Sha256};
 use std::fmt;
 
@@ -224,8 +224,9 @@ pub(super) fn timestamp(
     token_index: usize,
 ) -> Result<String, CommitParseError> {
     let value = utf8(field, name, commit_index, token_index)?;
-    DateTime::parse_from_rfc3339(&value)
-        .map(|timestamp| timestamp.to_rfc3339_opts(SecondsFormat::Secs, true))
+    value
+        .parse::<Timestamp>()
+        .map(|timestamp| timestamp.strftime("%Y-%m-%dT%H:%M:%SZ").to_string())
         .map_err(|_| {
             CommitParseError::new(
                 commit_index,
@@ -253,7 +254,7 @@ pub(super) fn email_hash(value: &[u8]) -> Option<String> {
         return None;
     }
     let normalized = value.iter().map(u8::to_ascii_lowercase).collect::<Vec<_>>();
-    Some(format!("{:x}", Sha256::digest(normalized)))
+    Some(hex::encode(Sha256::digest(normalized)))
 }
 
 fn parse_count(value: &[u8]) -> Option<u64> {

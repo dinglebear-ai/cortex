@@ -129,7 +129,7 @@ pub(super) async fn metrics_handler(
         }
     };
 
-    let received_at = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+    let received_at = crate::app::time::rfc3339_z(jiff::Timestamp::now());
     let mut normalized = Vec::new();
     let mut rejected = 0usize;
     let mut seen = 0usize;

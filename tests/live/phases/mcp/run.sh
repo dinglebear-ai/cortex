@@ -3,7 +3,17 @@ set -euo pipefail
 
 mcp_http() {
   local token="$1" body="$2" output="$3" status
-  status="$(curl -sS --max-time 20 -o "$output" -w '%{http_code}' -H 'Host: localhost' -H "Authorization: Bearer $token" -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' --data-binary "$body" "http://127.0.0.1:${LIVE_HTTP_PORT:?}/mcp")"
+  local -a headers=(-H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream')
+  # Array-valued structuredContent requires the per-request MCP protocol.
+  if jq -e '.method == "tools/call"' <<<"$body" >/dev/null; then
+    headers+=(-H 'MCP-Protocol-Version: 2026-07-28' -H 'Mcp-Method: tools/call' -H "Mcp-Name: $(jq -r .params.name <<<"$body")")
+    body="$(jq -c '.params._meta += {
+      "io.modelcontextprotocol/protocolVersion":"2026-07-28",
+      "io.modelcontextprotocol/clientInfo":{"name":"cortex-live","version":"1.0"},
+      "io.modelcontextprotocol/clientCapabilities":{}
+    }' <<<"$body")"
+  fi
+  status="$(curl -sS --max-time "${4:-20}" -o "$output" -w '%{http_code}' -H 'Host: localhost' -H @- "${headers[@]}" --data-binary "$body" "http://127.0.0.1:${LIVE_HTTP_PORT:?}/mcp" <<<"Authorization: Bearer $token")"
   [[ "$status" == 200 ]]
 }
 

@@ -192,3 +192,13 @@ fn digest_failure_action_suppresses_permanent_errors_immediately() {
         "permanent failures must still suppress for the day"
     );
 }
+
+#[test]
+fn local_digest_runs_once_when_the_clock_repeats_an_hour() {
+    let first: jiff::ZonedDateTime = "2026-11-01T01:30-04:00[America/New_York]".parse().unwrap();
+    let second: jiff::ZonedDateTime = "2026-11-01T01:30-05:00[America/New_York]".parse().unwrap();
+    assert!(digest_due(&first, None, 90));
+    assert!(digest_due(&second, None, 92));
+    assert!(!digest_due(&second, Some(first.date()), 90));
+    assert!(!digest_due(&first, None, 93));
+}

@@ -42,7 +42,12 @@ fn stale_refresh_lock_can_be_replaced() {
 
     #[cfg(unix)]
     {
-        filetime::set_file_mtime(&path, filetime::FileTime::from_unix_time(1, 0)).unwrap();
+        std::fs::File::options()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1))
+            .unwrap();
         let lock = RefreshLock::acquire(&path).unwrap();
         assert!(path.exists());
         drop(lock);

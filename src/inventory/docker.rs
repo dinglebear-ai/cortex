@@ -1,5 +1,5 @@
-use chrono::Utc;
 use futures_util::{StreamExt, stream};
+use jiff::Timestamp;
 use reqwest::header::HeaderMap;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
@@ -186,7 +186,9 @@ fn provenance(host: &str) -> Provenance {
     Provenance::new(
         format!("{host}/containers/json"),
         "source_inventory",
-        Utc::now().to_rfc3339(),
+        Timestamp::now()
+            .display_with_offset(jiff::tz::Offset::UTC)
+            .to_string(),
     )
 }
 

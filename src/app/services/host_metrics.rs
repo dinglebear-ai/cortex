@@ -1,4 +1,4 @@
-use chrono::{Duration, Utc};
+use jiff::{SignedDuration, Timestamp};
 
 use super::super::models::{
     ListHostMetricsRequest, ListHostMetricsResponse, ListMetricHostsResponse,
@@ -8,10 +8,11 @@ use crate::db::{self, HostMetricParams, MetricCursor};
 
 impl CortexService {
     pub async fn list_metric_hosts(&self) -> ServiceResult<ListMetricHostsResponse> {
-        let now = Utc::now();
-        let since_unix_nano = (now - Duration::hours(24))
-            .timestamp_nanos_opt()
-            .ok_or_else(|| ServiceError::InvalidInput("time window is out of range".into()))?;
+        let now = Timestamp::now();
+        let since_unix_nano = (now - SignedDuration::from_hours(24))
+            .as_nanosecond()
+            .try_into()
+            .map_err(|_| ServiceError::InvalidInput("time window is out of range".into()))?;
         let hosts = self
             .run_heavy_db("list_metric_hosts", move |pool| {
                 db::list_metric_hosts(pool, since_unix_nano)
@@ -51,10 +52,11 @@ impl CortexService {
                 ));
             }
         };
-        let now = Utc::now();
-        let since_unix_nano = (now - Duration::minutes(i64::from(minutes)))
-            .timestamp_nanos_opt()
-            .ok_or_else(|| ServiceError::InvalidInput("time window is out of range".into()))?;
+        let now = Timestamp::now();
+        let since_unix_nano = (now - SignedDuration::from_mins(i64::from(minutes)))
+            .as_nanosecond()
+            .try_into()
+            .map_err(|_| ServiceError::InvalidInput("time window is out of range".into()))?;
         let limit = req.limit.unwrap_or(120);
         if !(1..=500).contains(&limit) {
             return Err(ServiceError::InvalidInput(

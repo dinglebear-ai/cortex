@@ -27,7 +27,7 @@ use crate::db::agent_observatory::{
 };
 use crate::db::{DbPool, LogEntry};
 use anyhow::{Context, Result};
-use chrono::{Duration, SecondsFormat, Utc};
+use jiff::{SignedDuration, Timestamp};
 use serde_json::{Value, json};
 
 const MAX_TRANSCRIPT_SUMMARY_BYTES: usize = 1024;
@@ -50,10 +50,12 @@ fn truncate_utf8(value: &str, max_bytes: usize) -> String {
 }
 
 fn expires_at(received_at: &str) -> Result<String> {
-    let received = chrono::DateTime::parse_from_rfc3339(received_at)
+    let received = received_at
+        .parse::<Timestamp>()
         .with_context(|| format!("invalid transcript received_at: {received_at}"))?;
-    Ok((received.with_timezone(&Utc) + Duration::hours(24))
-        .to_rfc3339_opts(SecondsFormat::Millis, true))
+    Ok(crate::app::time::rfc3339_z(
+        received + SignedDuration::from_hours(24),
+    ))
 }
 
 fn projection_input(source: &TranscriptLogProjection) -> Result<AgentProjectionWriteInput> {

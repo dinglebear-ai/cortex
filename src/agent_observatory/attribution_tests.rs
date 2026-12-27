@@ -3,12 +3,10 @@ use super::{
     evidence_defaults, select_primary_worktree, trust_rank,
 };
 use crate::db::agent_observatory::EvidenceTrustLevel;
-use chrono::{DateTime, TimeDelta, Utc};
+use jiff::{SignedDuration, Timestamp};
 
-fn base_time() -> DateTime<Utc> {
-    DateTime::parse_from_rfc3339("2026-08-02T16:00:00Z")
-        .unwrap()
-        .with_timezone(&Utc)
+fn base_time() -> Timestamp {
+    "2026-08-02T16:00:00Z".parse::<jiff::Timestamp>().unwrap()
 }
 
 fn candidate(
@@ -25,7 +23,7 @@ fn candidate(
         source: source.to_string(),
         trust,
         confidence,
-        observed_at: base_time() + TimeDelta::seconds(seconds),
+        observed_at: base_time() + SignedDuration::from_secs(seconds),
     }
 }
 

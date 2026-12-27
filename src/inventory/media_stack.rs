@@ -1,4 +1,4 @@
-use chrono::Utc;
+use jiff::Timestamp;
 use reqwest::header::{HeaderMap, HeaderValue};
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -106,7 +106,9 @@ fn normalize_service(
         provenance: Provenance::new(
             endpoint_for(service),
             "source_inventory",
-            Utc::now().to_rfc3339(),
+            Timestamp::now()
+                .display_with_offset(jiff::tz::Offset::UTC)
+                .to_string(),
         ),
     });
 }

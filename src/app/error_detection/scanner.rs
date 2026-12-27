@@ -318,9 +318,7 @@ pub(crate) fn process_chunk(
                     group.last_ts
                 ),
                 apprise_urls_json: "[]".to_string(), // overridden by dispatcher config
-                next_attempt_at: chrono::Utc::now()
-                    .format("%Y-%m-%dT%H:%M:%S%.3fZ")
-                    .to_string(),
+                next_attempt_at: crate::app::time::rfc3339_z(jiff::Timestamp::now()),
             };
             if let Err(e) = crate::db::notifications::outbox_insert(&tx, &outbox_params) {
                 tracing::warn!(

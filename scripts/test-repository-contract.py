@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Hermetic checks that the contract adapter replaces only instruction ownership."""
+"""Hermetic checks for the repository contract adapter."""
 
 from pathlib import Path
 import shutil
@@ -11,6 +11,8 @@ import unittest
 ROOT = Path(__file__).resolve().parent.parent
 ADAPTER = ROOT / "scripts/check-repository-contract.py"
 UPSTREAM = """
+import tomllib
+
 class Finding:
     def __init__(self, check, path, message):
         self.check, self.path, self.message = check, path, message
@@ -19,6 +21,11 @@ class Finding:
 
 def check(repo, profile):
     findings = [Finding("symlink-convention", "AGENTS.md", "legacy CLAUDE.md ownership")]
+    toolchain = tomllib.loads((repo / "rust-toolchain.toml").read_text())["toolchain"]
+    if toolchain["channel"] != "1.97.1":
+        findings.append(Finding("toolchain-pinned", "rust-toolchain.toml", 'channel must equal "1.97.1"'))
+    if "clippy" not in toolchain["components"]:
+        findings.append(Finding("toolchain-pinned", "rust-toolchain.toml", "missing components: clippy"))
     if (repo / "install.sh").exists():
         findings.append(Finding("no-arm-contract", "install.sh", "ARM outside fleet contract"))
     if (repo / "scripts/install.sh").exists():
@@ -40,6 +47,7 @@ class ContractAdapterTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name) / "repo"
         (self.root / "scripts").mkdir(parents=True)
+        shutil.copyfile(ROOT / "rust-toolchain.toml", self.root / "rust-toolchain.toml")
         shutil.copyfile(ROOT / "scripts/check-agent-memory-symlinks.sh",
                         self.root / "scripts/check-agent-memory-symlinks.sh")
         (self.root / "AGENTS.md").write_text("# Canonical instructions\n")
@@ -57,10 +65,22 @@ class ContractAdapterTests(unittest.TestCase):
             text=True, capture_output=True, timeout=15, check=False,
         )
 
-    def test_replaces_only_legacy_ownership(self):
+    def test_current_repository_passes(self):
         result = self.invoke()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("Cortex instruction and native ARM rules", result.stdout)
+
+    def test_requires_exact_build_toolchain_and_preserves_component_checks(self):
+        path = self.root / "rust-toolchain.toml"
+        current = path.read_text()
+        for other in ("1.97.1", "stable", "1.99.2"):
+            with self.subTest(channel=other):
+                path.write_text(current.replace("1.99.1", other))
+                self.assertNotEqual(self.invoke().returncode, 0)
+        path.write_text(current.replace('"clippy"', '"rust-src"'))
+        result = self.invoke()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("missing components: clippy", result.stdout)
 
     def test_qualified_arm_installer_exception(self):
         for name in ("install.sh", "scripts/install.sh", ".github/workflows/release.yml"):

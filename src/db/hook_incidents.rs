@@ -248,8 +248,10 @@ pub fn search_ai_hook_incidents(
     let mut groups: HashMap<GroupKey, Vec<&HookEventRow>> = HashMap::new();
 
     for row in candidate_events.iter().take(HOOK_INCIDENT_CANDIDATE_CAP) {
-        let bucket = chrono::DateTime::parse_from_rfc3339(&row.timestamp)
-            .map(|dt| (dt.timestamp() / window_secs) * window_secs)
+        let bucket = row
+            .timestamp
+            .parse::<jiff::Timestamp>()
+            .map(|dt| (dt.as_second() / window_secs) * window_secs)
             .unwrap_or(0);
         let key = (
             row.hook_event.clone(),
@@ -294,11 +296,13 @@ pub fn search_ai_hook_incidents(
             .map(|e| e.timestamp.clone())
             .unwrap_or_default();
         let duration_secs = {
-            let t0 = chrono::DateTime::parse_from_rfc3339(&first_seen)
-                .map(|dt| dt.timestamp())
+            let t0 = first_seen
+                .parse::<jiff::Timestamp>()
+                .map(|dt| dt.as_second())
                 .unwrap_or(0);
-            let t1 = chrono::DateTime::parse_from_rfc3339(&last_seen)
-                .map(|dt| dt.timestamp())
+            let t1 = last_seen
+                .parse::<jiff::Timestamp>()
+                .map(|dt| dt.as_second())
                 .unwrap_or(0);
             (t1 - t0).max(0)
         };

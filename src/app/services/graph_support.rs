@@ -80,10 +80,7 @@ pub(super) fn graph_relationship_to_model(
 /// repetition into a relationship's score (BEWA diminishing returns).
 const CORROBORATION_PER_OBSERVATION: f64 = 0.3;
 
-pub(super) fn relationship_score(
-    relationship: &GraphRelationship,
-    now: chrono::DateTime<Utc>,
-) -> f64 {
+pub(super) fn relationship_score(relationship: &GraphRelationship, now: jiff::Timestamp) -> f64 {
     let trust_weight = match relationship.trust_level.as_str() {
         db::graph::TRUST_VERIFIED => 1.0,
         db::graph::TRUST_INFERRED => 0.75,
@@ -108,13 +105,13 @@ pub(super) fn relationship_score(
 /// edges with an unparseable `last_seen_at` keep their stored confidence.
 pub(super) fn relationship_effective_confidence(
     relationship: &GraphRelationship,
-    now: chrono::DateTime<Utc>,
+    now: jiff::Timestamp,
 ) -> f64 {
     let delta_hours = relationship
         .last_seen_at
         .as_deref()
-        .and_then(|ts| chrono::DateTime::parse_from_rfc3339(ts).ok())
-        .map(|seen| (now - seen.with_timezone(&Utc)).num_seconds().max(0) as f64 / 3600.0)
+        .and_then(|ts| ts.parse::<jiff::Timestamp>().ok())
+        .map(|seen| (now - seen).as_secs().max(0) as f64 / 3600.0)
         .unwrap_or(0.0);
     let effective = db::graph_confidence::compute_effective_confidence(
         relationship.confidence,

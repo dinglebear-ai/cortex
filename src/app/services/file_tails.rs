@@ -10,7 +10,7 @@ impl CortexService {
         let registry = self.file_tail_registry.as_ref().ok_or_else(|| {
             ServiceError::InvalidInput("file-tail registry is not mounted".into())
         })?;
-        let now = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+        let now = crate::app::time::rfc3339_z(jiff::Timestamp::now());
 
         let mutation_reconcile = || {
             self.file_tail_reconcile.as_ref().ok_or_else(|| {

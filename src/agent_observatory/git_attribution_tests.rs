@@ -187,9 +187,9 @@ fn exact_commit_uses_direct_command_evidence_and_replays_idempotently() {
 
 #[test]
 fn future_activity_does_not_retroactively_activate_stale_run() {
-    let observed = chrono::DateTime::parse_from_rfc3339("2026-08-05T12:10:00.000Z")
-        .unwrap()
-        .with_timezone(&chrono::Utc);
+    let observed = "2026-08-05T12:10:00.000Z"
+        .parse::<jiff::Timestamp>()
+        .unwrap();
     assert!(
         !active_at(
             observed,

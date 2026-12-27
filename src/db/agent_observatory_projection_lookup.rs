@@ -6,7 +6,7 @@ use crate::agent_observatory::identity::canonical_tool;
 use crate::db::agent_observatory::EvidenceTrustLevel;
 use crate::db::pool::DbPool;
 use anyhow::{Context, Result, bail};
-use chrono::{DateTime, Duration, Utc};
+use jiff::{SignedDuration, Timestamp};
 use rusqlite::params;
 use std::path::{Component, Path};
 
@@ -45,14 +45,14 @@ pub enum AgentRepositoryObservationRunMatch {
     Ambiguous,
 }
 
-fn parse_timestamp(value: &str, label: &str) -> Result<DateTime<Utc>> {
-    Ok(DateTime::parse_from_rfc3339(value)
-        .with_context(|| format!("invalid {label}: {value}"))?
-        .with_timezone(&Utc))
+fn parse_timestamp(value: &str, label: &str) -> Result<Timestamp> {
+    value
+        .parse()
+        .with_context(|| format!("invalid {label}: {value}"))
 }
 
 fn association_is_current(
-    observed_at: DateTime<Utc>,
+    observed_at: Timestamp,
     run: &AgentRunRow,
     evidence_first_seen_at: &str,
     evidence_last_seen_at: &str,
@@ -77,8 +77,8 @@ fn association_is_current(
             latest = timestamp;
         }
     }
-    Ok(observed_at.signed_duration_since(latest)
-        <= Duration::seconds(ACTIVE_REPOSITORY_OBSERVATION_WINDOW_SECS))
+    Ok(observed_at.duration_since(latest)
+        <= SignedDuration::from_secs(ACTIVE_REPOSITORY_OBSERVATION_WINDOW_SECS))
 }
 
 /// Resolve one current run from durable worktree evidence.  The source is
@@ -230,7 +230,8 @@ pub fn find_unique_overlapping_projection_run(
     if hostname.trim().is_empty() {
         bail!("hostname must be non-empty");
     }
-    chrono::DateTime::parse_from_rfc3339(observed_at)
+    observed_at
+        .parse::<jiff::Timestamp>()
         .with_context(|| format!("invalid observed_at: {observed_at}"))?;
     let connection = pool.get().context("acquire database connection")?;
     let mut statement = connection.prepare(

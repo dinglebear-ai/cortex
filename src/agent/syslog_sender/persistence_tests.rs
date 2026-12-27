@@ -300,7 +300,9 @@ fn replay_preserves_selected_gap_at_multi_source_eviction_boundary() {
             source_epoch: 1,
             sequence: n as u64 + 1,
             idempotency_key: format!("record-{n}"),
-            observed_at: Utc::now().to_rfc3339(),
+            observed_at: Timestamp::now()
+                .display_with_offset(jiff::tz::Offset::UTC)
+                .to_string(),
             line: "x".repeat(1024),
         });
     }
@@ -357,7 +359,7 @@ fn journal_hashes_source_paths_and_replays_legacy_raw_keys_without_identity_drif
     // Emulate a journal from before the typed canonical-source format.
     let legacy = serde_json::json!({
         "sequence": 1,
-        "at": chrono::Utc::now().to_rfc3339(),
+        "at": jiff::Timestamp::now().display_with_offset(jiff::tz::Offset::UTC).to_string(),
         "records": [[raw, "legacy-format"]]
     });
     std::fs::write(&journal_path, format!("{legacy}\n")).unwrap();

@@ -11,7 +11,7 @@ use cortex::app::parse_time_arg;
 
 /// Normalize a user time value (relative or absolute) to RFC3339 at parse time.
 fn norm_time(raw: String) -> Result<String> {
-    parse_time_arg(&raw, chrono::Utc::now()).map_err(|e| anyhow::anyhow!("{e}"))
+    parse_time_arg(&raw, jiff::Timestamp::now()).map_err(|e| anyhow::anyhow!("{e}"))
 }
 
 pub(crate) fn parse_search(args: &[String]) -> Result<CliCommand> {

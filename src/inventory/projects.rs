@@ -1,5 +1,5 @@
-use chrono::Utc;
 use futures_util::{StreamExt, stream};
+use jiff::Timestamp;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -99,7 +99,13 @@ async fn repo_summary(path: &Path, timeout: Duration) -> Option<ProjectRepo> {
         ahead,
         behind,
         worktrees,
-        provenance: Provenance::new("git porcelain", "source_inventory", Utc::now().to_rfc3339()),
+        provenance: Provenance::new(
+            "git porcelain",
+            "source_inventory",
+            Timestamp::now()
+                .display_with_offset(jiff::tz::Offset::UTC)
+                .to_string(),
+        ),
     })
 }
 

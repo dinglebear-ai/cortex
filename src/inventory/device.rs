@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use chrono::Utc;
+use jiff::Timestamp;
 use serde_json::Value;
 
 use crate::inventory::collectors::CollectorOutput;
@@ -52,7 +52,9 @@ where
 
 pub async fn collect(timeout: Duration) -> CollectorOutput {
     let mut out = CollectorOutput::new("device");
-    let now = Utc::now().to_rfc3339();
+    let now = Timestamp::now()
+        .display_with_offset(jiff::tz::Offset::UTC)
+        .to_string();
     let memory = parse_meminfo();
     let mut ips_out = CollectorOutput::new("device");
     let mut listeners_out = CollectorOutput::new("device");
@@ -183,7 +185,13 @@ async fn collect_storage(timeout: Duration, out: &mut CollectorOutput) -> Vec<St
                 fs_type: Some(cols[1].to_string()),
                 total_bytes: cols[2].parse::<u64>().ok().map(|kb| kb * 1024),
                 available_bytes: cols[4].parse::<u64>().ok().map(|kb| kb * 1024),
-                provenance: Provenance::new("df -PT", "source_inventory", Utc::now().to_rfc3339()),
+                provenance: Provenance::new(
+                    "df -PT",
+                    "source_inventory",
+                    Timestamp::now()
+                        .display_with_offset(jiff::tz::Offset::UTC)
+                        .to_string(),
+                ),
             })
         })
         .take(50)

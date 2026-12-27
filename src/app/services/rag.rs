@@ -55,7 +55,7 @@ fn recurring_error_bundle_id(
         hasher.update((component.len() as u64).to_be_bytes());
         hasher.update(component.as_bytes());
     }
-    format!("sha256:{:x}", hasher.finalize())
+    format!("sha256:{}", hex::encode(hasher.finalize()))
 }
 
 impl CortexService {
@@ -234,12 +234,12 @@ impl CortexService {
     ) -> ServiceResult<RecurringErrorComparisonResponse> {
         let focal_to_dt = match req.until.as_deref() {
             Some(value) => parse_required_timestamp(value, "until")?,
-            None => chrono::Utc::now(),
+            None => jiff::Timestamp::now(),
         };
         let window_minutes = req.window_minutes.unwrap_or(60).clamp(5, 1_440);
         let focal_from_dt = match req.since.as_deref() {
             Some(value) => parse_required_timestamp(value, "since")?,
-            None => focal_to_dt - chrono::Duration::minutes(i64::from(window_minutes)),
+            None => focal_to_dt - jiff::SignedDuration::from_mins(i64::from(window_minutes)),
         };
         if focal_from_dt >= focal_to_dt {
             return Err(ServiceError::InvalidInput(
@@ -403,11 +403,11 @@ impl CortexService {
     ) -> ServiceResult<IncidentContextResponse> {
         let to_dt = match req.until.as_deref() {
             Some(until) => parse_required_timestamp(until, "until")?,
-            None => chrono::Utc::now(),
+            None => jiff::Timestamp::now(),
         };
         let from_dt = match req.since.as_deref() {
             Some(since) => parse_required_timestamp(since, "since")?,
-            None => to_dt - chrono::Duration::hours(1),
+            None => to_dt - jiff::SignedDuration::from_hours(1),
         };
         if from_dt > to_dt {
             return Err(ServiceError::InvalidInput(

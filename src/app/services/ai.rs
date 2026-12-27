@@ -259,7 +259,7 @@ impl CortexService {
                     let anchors_truncated = anchors.len() > anchor_limit as usize;
                     anchors.truncate(anchor_limit as usize);
 
-                    let delta = TimeDelta::try_minutes(i64::from(window))
+                    let delta = SignedDuration::try_from_mins(i64::from(window))
                         .ok_or_else(|| anyhow::anyhow!("window_minutes overflow"))?;
 
                     let mut anchor_entries = Vec::with_capacity(anchors.len());

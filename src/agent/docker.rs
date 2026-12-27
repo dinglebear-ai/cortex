@@ -8,8 +8,8 @@ use bollard::models::EventMessage;
 use bollard::query_parameters::{
     EventsOptionsBuilder, ListContainersOptionsBuilder, LogsOptionsBuilder,
 };
-use chrono::Utc;
 use futures_util::StreamExt;
+use jiff::Timestamp;
 use tokio::task::JoinSet;
 use tokio::time::sleep;
 
@@ -215,7 +215,7 @@ async fn follow_container(
     container: &ContainerInfo,
     sender: Arc<SyslogSender>,
 ) -> Result<()> {
-    let since = Utc::now().timestamp() - 1;
+    let since = Timestamp::now().as_second() - 1;
     let opts = LogsOptionsBuilder::default()
         .stdout(true)
         .stderr(true)
@@ -266,7 +266,7 @@ async fn follow_container(
         // the metadata prefix instead. The receiver strips it into
         // `metadata_json.agent_docker`.
         let msg = format!("{prefix}{msg}");
-        let ts = Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+        let ts = crate::app::time::rfc3339_z(Timestamp::now());
         let line = format_rfc5424(
             pri,
             &ts,

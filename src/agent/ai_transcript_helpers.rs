@@ -256,7 +256,7 @@ pub(super) fn sha256_id(parts: impl IntoIterator<Item = impl AsRef<[u8]>>) -> St
         hasher.update(part.as_ref());
         hasher.update([0]);
     }
-    format!("sha256:{:x}", hasher.finalize())
+    format!("sha256:{}", hex::encode(hasher.finalize()))
 }
 
 pub(super) fn source_epoch(path: &Path) -> String {
@@ -295,7 +295,7 @@ pub(super) fn file_prefix_fingerprint(path: &Path, acknowledged_lines: usize) ->
         hasher.update(line.as_bytes());
         hasher.update([0]);
     }
-    Ok(format!("sha256:{:x}", hasher.finalize()))
+    Ok(format!("sha256:{}", hex::encode(hasher.finalize())))
 }
 
 pub(super) fn jsonl_offset_after_lines(path: &Path, acknowledged_lines: usize) -> Result<u64> {
@@ -329,7 +329,7 @@ pub(super) fn jsonl_prefix_guard(path: &Path, byte_offset: u64) -> Result<String
         file.read_exact(&mut buffer)?;
         hasher.update(&buffer);
     }
-    Ok(format!("sha256:{:x}", hasher.finalize()))
+    Ok(format!("sha256:{}", hex::encode(hasher.finalize())))
 }
 
 #[cfg(test)]
@@ -365,7 +365,16 @@ pub(super) fn extend_prefix_hash(
     let mut file = fs::File::open(path)?;
     file.seek(SeekFrom::Start(from))?;
     let expected = to - from;
-    let copied = std::io::copy(&mut file.take(expected), hasher)?;
+    let mut prefix = file.take(expected);
+    let mut buffer = [0u8; 8192];
+    loop {
+        let read = prefix.read(&mut buffer)?;
+        if read == 0 {
+            break;
+        }
+        hasher.update(&buffer[..read]);
+    }
+    let copied = expected - prefix.limit();
     #[cfg(test)]
     PREFIX_HASH_BYTES_READ.with(|read| read.set(read.get().saturating_add(copied)));
     anyhow::ensure!(
@@ -385,7 +394,7 @@ pub(super) fn jsonl_prefix_hasher(path: &Path, byte_offset: u64) -> Result<Sha25
 }
 
 pub(super) fn finish_digest(hasher: &Sha256) -> String {
-    format!("sha256:{:x}", hasher.clone().finalize())
+    format!("sha256:{}", hex::encode(hasher.clone().finalize()))
 }
 
 #[cfg(test)]
@@ -427,7 +436,7 @@ pub(super) fn gemini_prefix_fingerprint(
             hasher.update([0]);
         }
     }
-    format!("sha256:{:x}", hasher.finalize())
+    format!("sha256:{}", hex::encode(hasher.finalize()))
 }
 
 pub(super) fn capability_coverage(source_kind: scanner::SourceKind) -> EvidenceCapabilityCoverage {

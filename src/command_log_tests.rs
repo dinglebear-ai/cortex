@@ -51,7 +51,7 @@ fn parses_zsh_extended_history_line() {
 
     assert_eq!(parsed.duration_secs, 3);
     assert_eq!(parsed.command, "cargo test");
-    assert_eq!(parsed.started_at.timestamp(), 1_716_500_000);
+    assert_eq!(parsed.started_at.as_second(), 1_716_500_000);
 }
 
 #[test]

@@ -425,9 +425,9 @@ pub(crate) fn read_unaddressed_page(
     include_acknowledged: bool,
 ) -> Result<Vec<SignatureRow>> {
     let conn = pool.get()?;
-    let cutoff_1h = chrono::Utc::now()
-        .checked_sub_signed(chrono::TimeDelta::hours(1))
-        .map(|dt| dt.format("%Y-%m-%dT%H:%M:%S%.3fZ").to_string())
+    let cutoff_1h = jiff::Timestamp::now()
+        .checked_sub(jiff::SignedDuration::from_hours(1))
+        .map(crate::app::time::rfc3339_z)
         .unwrap_or_default();
 
     let filter_clause = if include_acknowledged {
@@ -495,9 +495,9 @@ pub(crate) fn read_signature_by_hash(
     normalizer_version: i64,
 ) -> Result<Option<SignatureRow>> {
     let conn = pool.get()?;
-    let cutoff_1h = chrono::Utc::now()
-        .checked_sub_signed(chrono::TimeDelta::hours(1))
-        .map(|dt| dt.format("%Y-%m-%dT%H:%M:%S%.3fZ").to_string())
+    let cutoff_1h = jiff::Timestamp::now()
+        .checked_sub(jiff::SignedDuration::from_hours(1))
+        .map(crate::app::time::rfc3339_z)
         .unwrap_or_default();
 
     // The `USING (...)` join form is load-bearing for performance (bead q2e8):

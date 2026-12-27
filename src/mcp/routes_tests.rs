@@ -682,6 +682,7 @@ async fn test_state_with_oauth() -> (AppState, tempfile::TempDir) {
     //      env_key("CORTEX", "GOOGLE_CLIENT_ID") → "CORTEX_GOOGLE_CLIENT_ID"
     let vars: Vec<(String, String)> = vec![
         ("CORTEX_AUTH_MODE".into(), "oauth".into()),
+        ("CORTEX_TOKEN_ENCRYPTION_KEY".into(), "ab".repeat(32)),
         (
             "CORTEX_PUBLIC_URL".into(),
             "https://syslog.example.com".into(),

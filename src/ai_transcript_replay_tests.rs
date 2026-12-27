@@ -8,8 +8,8 @@ fn receipt_v2_fingerprint(record: &serde_json::Value) -> String {
     evidence.source.title = None;
     evidence.source.title_provenance = None;
     format!(
-        "evidence-v2:sha256:{:x}",
-        Sha256::digest(serde_json::to_vec(&evidence).unwrap())
+        "evidence-v2:sha256:{}",
+        hex::encode(Sha256::digest(serde_json::to_vec(&evidence).unwrap()))
     )
 }
 
@@ -22,8 +22,8 @@ fn transient_receipt_v3_fingerprint(record: &serde_json::Value) -> String {
     evidence.source.title_provenance = None;
     evidence.source.locator.clear();
     format!(
-        "evidence-v3:sha256:{:x}",
-        Sha256::digest(serde_json::to_vec(&evidence).unwrap())
+        "evidence-v3:sha256:{}",
+        hex::encode(Sha256::digest(serde_json::to_vec(&evidence).unwrap()))
     )
 }
 
@@ -203,8 +203,10 @@ async fn codex_reparse_accepts_only_equivalent_message_and_metadata() {
     historical_envelope.source.title_provenance = None;
     historical_envelope.source.locator.clear();
     let v3 = format!(
-        "evidence-v3:sha256:{:x}",
-        sha2::Sha256::digest(serde_json::to_vec(&historical_envelope).unwrap())
+        "evidence-v3:sha256:{}",
+        hex::encode(sha2::Sha256::digest(
+            serde_json::to_vec(&historical_envelope).unwrap()
+        ))
     );
     assert_eq!(
         app.clone()
@@ -555,8 +557,8 @@ async fn check_old_receipt_replay(timestamp_absent: bool) {
     let envelope: EvidenceEnvelope = serde_json::from_value(original["envelope"].clone()).unwrap();
     let scrubbed = scrub_envelope(envelope).unwrap();
     let old_hash = format!(
-        "sha256:{:x}",
-        Sha256::digest(serde_json::to_vec(&scrubbed).unwrap())
+        "sha256:{}",
+        hex::encode(Sha256::digest(serde_json::to_vec(&scrubbed).unwrap()))
     );
     let first = app
         .clone()

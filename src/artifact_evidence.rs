@@ -5,7 +5,7 @@
 //! remain opaque dimensions and never become authorization or publication
 //! authority here.
 
-use chrono::{DateTime, SecondsFormat, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use thiserror::Error;
@@ -408,11 +408,9 @@ pub(crate) fn validate_digest(value: &str) -> Result<(), ArtifactEvidenceValidat
 }
 
 fn normalize_timestamp(value: &str) -> Result<String, ArtifactEvidenceValidationError> {
-    DateTime::parse_from_rfc3339(value)
-        .map(|ts| {
-            ts.with_timezone(&Utc)
-                .to_rfc3339_opts(SecondsFormat::Millis, true)
-        })
+    value
+        .parse::<Timestamp>()
+        .map(crate::app::time::rfc3339_z)
         .map_err(|_| ArtifactEvidenceValidationError::InvalidObservedAt)
 }
 

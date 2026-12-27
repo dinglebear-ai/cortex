@@ -7,7 +7,7 @@ use std::{
 };
 
 use anyhow::{Context, Result};
-use chrono::{SecondsFormat, Utc};
+use jiff::Timestamp;
 use sha2::{Digest, Sha256};
 
 use crate::agent_file_tail_ingest::{AgentFileTailIngestRequest, AgentFileTailRecord};
@@ -125,8 +125,8 @@ fn validate_config(config: &FileTailForwardConfig) -> Result<()> {
 struct PermanentRejection(reqwest::StatusCode);
 
 fn build_record(config: &FileTailForwardConfig, line: &str) -> AgentFileTailRecord {
-    let now = Utc::now();
-    let timestamp = now.to_rfc3339_opts(SecondsFormat::Millis, true);
+    let now = Timestamp::now();
+    let timestamp = crate::app::time::rfc3339_z(now);
     let tag = config.source.tag.as_deref().unwrap_or("file-tail");
     let source_id = source_id(tag);
     let path_basename = config
@@ -141,7 +141,7 @@ fn build_record(config: &FileTailForwardConfig, line: &str) -> AgentFileTailReco
         &source_id,
         &timestamp,
         line,
-        now.timestamp_nanos_opt().unwrap_or_default(),
+        now.as_nanosecond(),
         sequence,
     );
     AgentFileTailRecord {
@@ -160,7 +160,7 @@ fn delivery_key(
     source_id: &str,
     timestamp: &str,
     line: &str,
-    created_at_nanos: i64,
+    created_at_nanos: i128,
     sequence: u64,
 ) -> String {
     let digest = Sha256::digest(format!(

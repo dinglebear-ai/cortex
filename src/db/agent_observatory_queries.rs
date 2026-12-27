@@ -165,7 +165,8 @@ fn validate_repository(input: &RepositoryUpsert, observed_at: &str) -> Result<()
     required(&input.hostname, "hostname")?;
     required(&input.display_name, "display_name")?;
     required(observed_at, "observed_at")?;
-    chrono::DateTime::parse_from_rfc3339(observed_at)
+    observed_at
+        .parse::<jiff::Timestamp>()
         .with_context(|| format!("invalid observed_at: {observed_at}"))?;
     canonical_absolute_path(&input.common_git_dir, "common_git_dir")?;
     canonical_absolute_path(&input.primary_path, "primary_path")?;
@@ -493,7 +494,8 @@ pub fn mark_repository_removed(
 ) -> Result<bool> {
     required(repository_key, "repository_key")?;
     required(removed_at, "removed_at")?;
-    chrono::DateTime::parse_from_rfc3339(removed_at)
+    removed_at
+        .parse::<jiff::Timestamp>()
         .with_context(|| format!("invalid removed_at: {removed_at}"))?;
     let conn = crate::db::write_conn(pool).context("acquire database connection")?;
     Ok(conn.execute(
@@ -509,7 +511,8 @@ pub fn mark_repository_removed(
 pub fn mark_worktree_removed(pool: &DbPool, worktree_key: &str, removed_at: &str) -> Result<bool> {
     required(worktree_key, "worktree_key")?;
     required(removed_at, "removed_at")?;
-    chrono::DateTime::parse_from_rfc3339(removed_at)
+    removed_at
+        .parse::<jiff::Timestamp>()
         .with_context(|| format!("invalid removed_at: {removed_at}"))?;
     let conn = crate::db::write_conn(pool).context("acquire database connection")?;
     Ok(conn.execute(

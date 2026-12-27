@@ -6,7 +6,7 @@ const KEY_B: [u8; KEY_LEN] = [9; KEY_LEN];
 /// The pre-fix value: 16 hex chars of an unkeyed SHA-256 over the token.
 fn legacy_unkeyed(token: &str) -> String {
     use sha2::Digest as _;
-    format!("{:x}", Sha256::digest(token.as_bytes()))[..16].to_string()
+    hex::encode(Sha256::digest(token.as_bytes()))[..16].to_string()
 }
 
 /// `contracts/integration-profile.schema.json` pins `credential_generation`

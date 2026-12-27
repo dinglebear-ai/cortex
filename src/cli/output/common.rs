@@ -10,11 +10,10 @@ pub(crate) fn print_json<T: Serialize + ?Sized>(value: &T) -> Result<()> {
 }
 
 pub(crate) fn local_ts(utc: &str) -> String {
-    use chrono::{DateTime, Local};
-    DateTime::parse_from_rfc3339(utc)
+    utc.parse::<jiff::Timestamp>()
         .map(|dt| {
-            dt.with_timezone(&Local)
-                .format("%Y-%m-%d %H:%M:%S %Z")
+            dt.to_zoned_datetime(jiff::tz::TimeZone::system())
+                .strftime("%Y-%m-%d %H:%M:%S %Z")
                 .to_string()
         })
         .unwrap_or_else(|_| utc.to_string())

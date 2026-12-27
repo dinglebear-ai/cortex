@@ -2,7 +2,7 @@
 
 use crate::config::AgentObservatoryConfig;
 use crate::db::agent_observatory::RunStatus;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 
 /// Time windows controlling activity, staleness, and abandonment.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -40,7 +40,7 @@ pub struct OpenWaitEvidence {
     /// Wait classification.
     pub kind: WaitKind,
     /// Time the open wait was observed.
-    pub observed_at: DateTime<Utc>,
+    pub observed_at: Timestamp,
 }
 
 /// Durable reason accompanying the reduced lifecycle status.
@@ -77,18 +77,18 @@ impl LifecycleReason {
 /// Evidence consumed by the pure lifecycle reducer.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LifecycleEvidence {
-    pub started_at: DateTime<Utc>,
-    pub explicit_failure_at: Option<DateTime<Utc>>,
-    pub explicit_success_at: Option<DateTime<Utc>>,
+    pub started_at: Timestamp,
+    pub explicit_failure_at: Option<Timestamp>,
+    pub explicit_success_at: Option<Timestamp>,
     pub open_wait: Option<OpenWaitEvidence>,
-    pub latest_activity_at: Option<DateTime<Utc>>,
+    pub latest_activity_at: Option<Timestamp>,
     pub process_live: Option<bool>,
 }
 
 impl Default for LifecycleEvidence {
     fn default() -> Self {
         Self {
-            started_at: DateTime::from_timestamp(0, 0).expect("Unix epoch is valid"),
+            started_at: Timestamp::UNIX_EPOCH,
             explicit_failure_at: None,
             explicit_success_at: None,
             open_wait: None,
@@ -103,7 +103,7 @@ impl Default for LifecycleEvidence {
 pub struct LifecycleState {
     pub status: RunStatus,
     pub reason: LifecycleReason,
-    pub observed_at: DateTime<Utc>,
+    pub observed_at: Timestamp,
 }
 
 /// Lifecycle reducer output.
@@ -113,7 +113,7 @@ pub struct LifecycleDecision {
     pub changed: bool,
 }
 
-fn timeout_state(status: RunStatus, reason: LifecycleReason, now: DateTime<Utc>) -> LifecycleState {
+fn timeout_state(status: RunStatus, reason: LifecycleReason, now: Timestamp) -> LifecycleState {
     LifecycleState {
         status,
         reason,
@@ -122,7 +122,7 @@ fn timeout_state(status: RunStatus, reason: LifecycleReason, now: DateTime<Utc>)
 }
 
 fn candidate_state(
-    now: DateTime<Utc>,
+    now: Timestamp,
     evidence: &LifecycleEvidence,
     windows: LifecycleWindows,
 ) -> LifecycleState {
@@ -160,10 +160,7 @@ fn candidate_state(
         };
     };
 
-    let age_secs = now
-        .signed_duration_since(latest_activity_at)
-        .num_seconds()
-        .max(0) as u64;
+    let age_secs = now.duration_since(latest_activity_at).as_secs().max(0) as u64;
 
     if age_secs <= windows.active_window_secs {
         return LifecycleState {
@@ -190,7 +187,7 @@ fn candidate_state(
 /// When the status and reason are unchanged, the prior observation timestamp is
 /// retained and `changed` is false so polling does not create needless writes.
 pub fn reduce_lifecycle(
-    now: DateTime<Utc>,
+    now: Timestamp,
     evidence: &LifecycleEvidence,
     windows: LifecycleWindows,
     previous: Option<&LifecycleState>,

@@ -21,9 +21,7 @@ pub(super) fn build_entries(
     req: &ExportLogsServiceRequest,
     peer: SocketAddr,
 ) -> Vec<LogBatchEntry> {
-    let received_iso = chrono::Utc::now()
-        .format("%Y-%m-%dT%H:%M:%S%.3fZ")
-        .to_string();
+    let received_iso = crate::app::time::rfc3339_z(jiff::Timestamp::now());
     let source_ip = peer.to_string();
     let peer_ip = peer.ip().to_string();
 
@@ -106,8 +104,9 @@ fn format_otlp_timestamp(time_unix_nano: u64) -> Option<String> {
     }
     let secs = (time_unix_nano / 1_000_000_000) as i64;
     let nanos = (time_unix_nano % 1_000_000_000) as u32;
-    chrono::DateTime::<chrono::Utc>::from_timestamp(secs, nanos)
-        .map(|dt| dt.format("%Y-%m-%dT%H:%M:%S%.3fZ").to_string())
+    jiff::Timestamp::new(secs, nanos as i32)
+        .ok()
+        .map(crate::app::time::rfc3339_z)
 }
 
 /// OTLP SeverityNumber (0-24) to syslog severity string.

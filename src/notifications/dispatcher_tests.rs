@@ -62,7 +62,7 @@ fn backoff_schedule_is_increasing() {
     let delays: Vec<_> = (0i64..5)
         .map(|i| {
             let s = backoff_next_attempt_at(AttemptCount::from_stored(i));
-            chrono::DateTime::parse_from_rfc3339(&s).unwrap()
+            s.parse::<jiff::Timestamp>().unwrap()
         })
         .collect();
     for window in delays.windows(2) {

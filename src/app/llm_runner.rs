@@ -726,7 +726,7 @@ fn truncate_utf8_bytes(s: &str, max_bytes: usize) -> String {
 /// instead of a content hash since there is no stable content to hash
 /// before the invocation starts.
 fn new_invocation_id() -> String {
-    let now = chrono::Utc::now();
+    let now = jiff::Timestamp::now();
     let rand_suffix: u32 = {
         use std::time::{SystemTime, UNIX_EPOCH};
         let nanos = SystemTime::now()
@@ -737,7 +737,7 @@ fn new_invocation_id() -> String {
     };
     format!(
         "llm-{}-{:08x}",
-        now.format("%Y%m%dT%H%M%S%.6f"),
+        now.strftime("%Y%m%dT%H%M%S%.6f"),
         rand_suffix
     )
 }

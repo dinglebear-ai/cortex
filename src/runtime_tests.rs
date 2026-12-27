@@ -778,6 +778,17 @@ async fn build_auth_policy_returns_mounted_when_oauth_configured() {
         }
     ));
 
+    let key_path = tmp.path().join("auth-token.key");
+    let original_key = std::fs::read(&key_path).expect("OAuth token encryption key");
+    drop(policy);
+    build_auth_policy(&config, false)
+        .await
+        .expect("OAuth restart");
+    assert!(
+        original_key == std::fs::read(key_path).unwrap(),
+        "OAuth encryption key changed on restart"
+    );
+
     // The lab-auth files must exist after init.
     assert!(tmp.path().join("auth.db").exists(), "auth.db missing");
     assert!(

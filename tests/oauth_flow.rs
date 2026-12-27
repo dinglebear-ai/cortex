@@ -1,8 +1,8 @@
 //! JWT-level OAuth flow integration tests.
 //!
-//! These tests exercise the full auth middleware stack using real RS256 JWTs
+//! These tests exercise the full auth middleware stack using real EdDSA JWTs
 //! issued by lab-auth's [`SigningKeys`]. No Google credentials are needed —
-//! the RSA key is generated fresh in a temp directory for each test.
+//! the Ed25519 key is generated fresh in a temp directory for each test.
 
 use axum::{
     body::to_bytes,
@@ -43,10 +43,13 @@ fn make_claims(
         sub: "user@example.com".to_string(),
         aud,
         exp: (now + exp_offset_secs) as usize,
+        nbf: None,
         iat: now as usize,
+        identity_issuer: None,
+        identity_credential_id: None,
         jti: "test-jti".to_string(),
         scope: scope.to_string(),
-        azp: String::new(),
+        azp: "cortex-test-client".into(),
     }
 }
 
@@ -217,7 +220,7 @@ async fn tools_list_succeeds_with_valid_jwt() {
     );
 }
 
-/// JWT signed with a *different* RSA key must be rejected (signature verification).
+/// JWT signed with a *different* Ed25519 key must be rejected (signature verification).
 ///
 /// This is the canonical test for the cryptographic layer: if `jsonwebtoken`'s
 /// `Validation` ever loses signature checking (e.g., `validate_signature` set
@@ -228,7 +231,7 @@ async fn jwt_signed_with_wrong_key_returns_401() {
     let dir = TempDir::new().unwrap();
     let (state, auth_state) = testing::oauth_state_with_auth_state(dir.path()).await;
 
-    // Build a *second* AuthState with a different RSA key pair under a
+    // Build a *second* AuthState with a different Ed25519 key pair under a
     // separate TempDir — same config, different key material.
     let dir2 = TempDir::new().unwrap();
     let (_, auth_state2) = testing::oauth_state_with_auth_state(dir2.path()).await;
@@ -242,7 +245,7 @@ async fn jwt_signed_with_wrong_key_returns_401() {
     assert_eq!(
         status,
         StatusCode::UNAUTHORIZED,
-        "JWT signed with a different RSA key must be rejected with 401"
+        "JWT signed with a different Ed25519 key must be rejected with 401"
     );
 }
 

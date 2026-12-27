@@ -170,7 +170,7 @@ fn deterministic_key(
     ] {
         hash_component(&mut hasher, value);
     }
-    let digest = format!("{:x}", hasher.finalize());
+    let digest = hex::encode(hasher.finalize());
     event_key(
         "repository_observations",
         &digest,
@@ -221,7 +221,8 @@ pub(super) fn validate_repository_observations(
     if repository_key.trim().is_empty() {
         bail!("repository_key must be non-empty");
     }
-    chrono::DateTime::parse_from_rfc3339(observed_at)
+    observed_at
+        .parse::<jiff::Timestamp>()
         .with_context(|| format!("invalid observed_at: {observed_at}"))?;
     let mut identities = HashSet::new();
     for input in inputs {
