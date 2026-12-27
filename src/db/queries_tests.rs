@@ -2977,6 +2977,69 @@ fn stale_check_detects_new_ai_row() {
 }
 
 #[test]
+fn stale_check_only_replaces_changed_sessions_and_rebuilds_after_retention() {
+    let (pool, _dir) = test_pool();
+    seed_ai_sessions(&pool);
+    refresh_ai_session_rollup_if_stale(&pool).unwrap();
+    let conn = pool.get().unwrap();
+    conn.execute_batch(
+        "CREATE TABLE touched(session TEXT);
+        CREATE TRIGGER track_rollup AFTER INSERT ON ai_session_rollup
+        BEGIN INSERT INTO touched VALUES (new.ai_session_id); END;",
+    )
+    .unwrap();
+    drop(conn);
+    let event = make_ai_entry(
+        "2026-04-01T00:00:00Z",
+        "host0",
+        "codex",
+        "/proj/0",
+        "sess-0",
+        "late arrival",
+    );
+    insert_logs_batch(&pool, std::slice::from_ref(&event)).unwrap();
+    assert_eq!(
+        refresh_ai_session_rollup_if_stale(&pool).unwrap(),
+        RollupRefresh::Refreshed { row_count: 12 }
+    );
+    let conn = pool.get().unwrap();
+    let touched: String = conn
+        .query_row("SELECT group_concat(session) FROM touched", [], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    assert_eq!(touched, "sess-0");
+    let (first, count): (String, i64) = conn
+        .query_row(
+            "SELECT first_seen, event_count FROM ai_session_rollup WHERE ai_session_id='sess-0'",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(first, "2026-04-01T00:00:00Z");
+    assert_eq!(count, 4);
+
+    // New inserts can mask a deletion even when the net row count grows.
+    conn.execute("DELETE FROM logs WHERE ai_session_id='sess-1'", [])
+        .unwrap();
+    drop(conn);
+    insert_logs_batch(&pool, &vec![event; 5]).unwrap();
+    assert_eq!(
+        refresh_ai_session_rollup_if_stale(&pool).unwrap(),
+        RollupRefresh::Refreshed { row_count: 11 }
+    );
+    let conn = pool.get().unwrap();
+    let missing: bool = conn
+        .query_row(
+            "SELECT NOT EXISTS(SELECT 1 FROM ai_session_rollup WHERE ai_session_id='sess-1')",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert!(missing);
+}
+
+#[test]
 fn stale_check_detects_deleted_ai_row() {
     let (pool, _dir) = test_pool();
     seed_ai_sessions(&pool);
@@ -3033,12 +3096,7 @@ fn stale_check_watermark_is_index_only_no_table_scan() {
     // worth running on every cadence tick. Mirrors ai_rows_watermark's query.
     let (pool, _dir) = test_pool();
     seed_ai_sessions(&pool);
-    let plan = query_plan(
-        &pool,
-        "SELECT COUNT(*), COALESCE(MAX(id), 0) FROM logs
-         WHERE ai_project IS NOT NULL AND ai_project != ''",
-        &[],
-    );
+    let plan = query_plan(&pool, AI_ROWS_WATERMARK, &[0.into()]);
     assert!(
         plan.contains("idx_logs_ai_project_time"),
         "watermark must use the AI partial index; plan was:\n{plan}"

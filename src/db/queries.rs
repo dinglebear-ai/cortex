@@ -1086,14 +1086,9 @@ impl AiSessionRollupStatus {
 /// be invisible to this fingerprint, but the ingest path never does them:
 /// verified there is no `UPDATE ... logs` anywhere (the scanner re-indexes by
 /// `DELETE FROM logs` + re-INSERT, both of which the fingerprint catches).
-fn ai_rows_watermark(conn: &rusqlite::Connection) -> rusqlite::Result<(i64, i64)> {
-    conn.query_row(
-        "SELECT COUNT(*), COALESCE(MAX(id), 0) FROM logs
-         WHERE ai_project IS NOT NULL AND ai_project != ''",
-        [],
-        |r| Ok((r.get(0)?, r.get(1)?)),
-    )
-}
+const AI_ROWS_WATERMARK: &str = "SELECT COUNT(*), COALESCE(MAX(id), 0),
+    COUNT(*) FILTER (WHERE id <= ?1) FROM logs
+    WHERE ai_project IS NOT NULL AND ai_project != ''";
 
 /// Outcome of a conditional rollup refresh.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1105,82 +1100,25 @@ pub enum RollupRefresh {
     Skipped,
 }
 
-/// Refresh the rollup only if the AI-row partition changed since the last
-/// refresh (bead cortex-g33v). The full re-aggregation groups the entire
-/// AI partition by the indexed session key and holds the
-/// maintenance permit while running; the common case on the background cadence
-/// is "nothing changed", so this skips that work via the cheap
-/// [`ai_rows_watermark`] fingerprint.
-///
-/// The skip is correct because [`refresh_ai_session_rollup`] stamps the exact
-/// fingerprint of the data it aggregated; if the live fingerprint still matches
-/// and we have refreshed at least once, the materialization is already current.
+/// Read the previous watermark and aggregate from the same WAL snapshot.
+/// If all prior rows survive, only sessions with new events can have changed.
+/// Recompute their entire history (including titles and out-of-order timestamps).
+/// After deletion, rebuild all groups so even vanished sessions are removed.
 pub fn refresh_ai_session_rollup_if_stale(pool: &DbPool) -> Result<RollupRefresh> {
-    {
-        let conn = pool.get()?;
-        let (cur_count, cur_max_id) = ai_rows_watermark(&conn)?;
-        let stored: Option<(Option<String>, i64, i64)> = conn
-            .query_row(
-                "SELECT refreshed_at, source_row_count, source_max_id
-                 FROM ai_session_rollup_meta WHERE id = 1",
-                [],
-                |r| {
-                    Ok((
-                        r.get::<_, Option<String>>(0)?,
-                        r.get::<_, i64>(1)?,
-                        r.get::<_, i64>(2)?,
-                    ))
-                },
-            )
-            .optional()?;
-        if let Some((Some(_refreshed_at), src_count, src_max_id)) = stored
-            && src_count == cur_count
-            && src_max_id == cur_max_id
-        {
-            return Ok(RollupRefresh::Skipped);
-        }
-    }
-    let row_count = refresh_ai_session_rollup(pool)?;
-    Ok(RollupRefresh::Refreshed { row_count })
+    refresh_sessions(pool, false)
 }
 
-/// Recompute the `ai_session_rollup` materialization from `logs` using a
-/// **staging + atomic swap** strategy, then stamp `refreshed_at` and the source
-/// watermark. Returns the number of session rows. This is the
-/// unconditional/force path; the background task uses
-/// [`refresh_ai_session_rollup_if_stale`] to skip no-op refreshes.
-///
-/// This is a FULL recompute (not incremental) and stays correct under retention
-/// DELETEs: AI rows ingest at `info` and get NO severity exemption from the
-/// purge paths (maintenance.rs), so they ARE deleted out from under the rollup.
-/// A watermark-incremental refresh would corrupt `MIN(first_seen)`, leave ghost
-/// rollup rows for fully-purged sessions, and drift `event_count` — MIN/MAX are
-/// non-self-maintainable aggregates. See the Migration 21 note in `pool.rs` and
-/// bead syslog-mcp-rvcz for the full rationale.
-///
-/// ## Staging + swap (writer-starvation fix, bead syslog-mcp-rvcz)
-/// The full `GROUP BY` over the AI partition can be expensive. Previously it
-/// ran inside the `IMMEDIATE` write transaction, holding the single WAL writer
-/// slot for that whole window and starving the ingest writer (dropped inserts)
-/// and bloating the WAL. We now split it:
-///   1. **Build** the full aggregation into a connection-local TEMP staging
-///      table under a READ snapshot — WAL readers do NOT block the writer, so
-///      this holds ZERO write lock for the entire ~4s.
-///   2. **Swap** under a sub-millisecond `IMMEDIATE` transaction:
-///      `DELETE` + `INSERT ... SELECT * FROM staging` + stamp meta + `COMMIT`.
-///
-/// ### INVARIANT — the build and the swap MUST use the SAME `Connection`.
-/// The staging table is a `TEMP` table, which is **connection-local**: it is
-/// only visible to the rusqlite `Connection` that created it. This function
-/// deliberately holds ONE `conn` (from a single `pool.get()`) across both
-/// phases. A future refactor that splits the build and swap into helpers that
-/// each call `pool.get()` would silently produce an EMPTY staging table and
-/// wipe the rollup (data-loss regression). DO NOT split the connection. The
-/// `assert`/guard before the swap (staging row count == built row count) exists
-/// to catch exactly that mistake at runtime.
-pub fn refresh_ai_session_rollup(pool: &DbPool) -> Result<usize> {
+#[cfg(test)]
+fn refresh_ai_session_rollup(pool: &DbPool) -> Result<usize> {
+    match refresh_sessions(pool, true)? {
+        RollupRefresh::Refreshed { row_count } => Ok(row_count),
+        RollupRefresh::Skipped => unreachable!("forced refresh"),
+    }
+}
+
+fn refresh_sessions(pool: &DbPool, force: bool) -> Result<RollupRefresh> {
     // ONE connection for BOTH phases — the TEMP staging table is
-    // connection-local (see the INVARIANT in the doc comment above).
+    // connection-local. Only the swap needs a write transaction.
     let mut conn = pool.get()?;
 
     // --- Phase 1: BUILD under a read snapshot (no write lock held) ---------
@@ -1189,16 +1127,39 @@ pub fn refresh_ai_session_rollup(pool: &DbPool) -> Result<usize> {
     // does not contend for the single WAL writer slot. The watermark and the
     // GROUP BY both read from this one consistent snapshot, so the stored
     // fingerprint exactly describes the data we aggregate.
-    let (src_count, src_max_id, staged) = {
+    let (src_count, src_max_id, rebuild) = {
         let build = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Deferred)?;
-        let (src_count, src_max_id) = ai_rows_watermark(&build)?;
+        let (initialized, count, last): (bool, i64, i64) = build.query_row(
+            "SELECT refreshed_at IS NOT NULL, source_row_count, source_max_id
+             FROM ai_session_rollup_meta WHERE id = 1",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )?;
+        let (src_count, src_max_id, surviving): (i64, i64, i64) =
+            build.query_row(AI_ROWS_WATERMARK, [last], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+            })?;
+        let rebuild = force || !initialized || surviving != count;
+        if !rebuild && src_max_id == last {
+            return Ok(RollupRefresh::Skipped);
+        }
+        // Drive the key lookup from the new rowid range, not the entire session index.
+        let changed = if rebuild {
+            String::new()
+        } else {
+            format!(
+                "AND (ai_project, ai_tool, ai_session_id, hostname) IN (
+                SELECT ai_project, ai_tool, ai_session_id, hostname
+                FROM logs NOT INDEXED WHERE id > {last} AND ai_project IS NOT NULL)"
+            )
+        };
         // TEMP table: connection-local, spills to the temp store (/tmp), never
         // to /data. Rebuilt every refresh, so drop any stale prior copy.
         build.execute("DROP TABLE IF EXISTS _ai_rollup_staging", [])?;
         // Group in session-index order. Fetch the latest titled row by id
         // once per session so its title and provenance always stay together.
         build.execute(
-            "CREATE TEMP TABLE _ai_rollup_staging AS
+            &format!("CREATE TEMP TABLE _ai_rollup_staging AS
              WITH sessions AS (
                SELECT ai_project, ai_tool, ai_session_id, hostname,
                       MIN(ai_transcript_path) AS ai_transcript_path,
@@ -1212,6 +1173,7 @@ pub fn refresh_ai_session_rollup(pool: &DbPool) -> Result<usize> {
                 WHERE ai_project IS NOT NULL AND ai_project != ''
                   AND ai_tool IS NOT NULL AND ai_tool != ''
                   AND ai_session_id IS NOT NULL AND ai_session_id != ''
+                  {changed}
                 GROUP BY ai_project, ai_tool, ai_session_id, hostname
              )
              SELECT s.ai_project, s.ai_tool, s.ai_session_id, s.hostname,
@@ -1220,7 +1182,7 @@ pub fn refresh_ai_session_rollup(pool: &DbPool) -> Result<usize> {
                              json_extract(l.metadata_json, '$.source.title')) AS title,
                     COALESCE(json_extract(l.metadata_json, '$.session.title_provenance'),
                              json_extract(l.metadata_json, '$.source.title_provenance')) AS title_provenance
-               FROM sessions s LEFT JOIN logs l ON l.id = s.title_id",
+               FROM sessions s LEFT JOIN logs l ON l.id = s.title_id"),
             [],
         )?;
         let staged: i64 =
@@ -1229,7 +1191,7 @@ pub fn refresh_ai_session_rollup(pool: &DbPool) -> Result<usize> {
         // The broader watermark includes project-only rows that legitimately
         // produce no sessions. A fresh snapshot could see a concurrent insert.
         debug_assert!(staged >= 0, "staging row count must be non-negative");
-        if staged == 0 {
+        if rebuild && staged == 0 {
             let eligible: i64 = build.query_row(
                 "SELECT COUNT(*) FROM logs
                  WHERE ai_project IS NOT NULL AND ai_project != ''
@@ -1246,19 +1208,15 @@ pub fn refresh_ai_session_rollup(pool: &DbPool) -> Result<usize> {
             );
         }
         build.commit()?;
-        (src_count, src_max_id, staged)
+        (src_count, src_max_id, rebuild)
     };
 
-    // --- Phase 2: SWAP under a sub-millisecond IMMEDIATE write lock ---------
-    // IMMEDIATE (not DEFERRED): take the write lock up front. We read nothing
-    // before the DELETE here, but IMMEDIATE keeps the swap a single short
-    // writer that never risks an SQLITE_BUSY_SNAPSHOT upgrade failure (which
-    // busy_timeout does NOT retry). The GROUP BY is already done, so this lock
-    // is held only for the DELETE + INSERT-from-staging + meta UPDATE.
     let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-    tx.execute("DELETE FROM ai_session_rollup", [])?;
+    if rebuild {
+        tx.execute("DELETE FROM ai_session_rollup", [])?;
+    }
     tx.execute(
-        "INSERT INTO ai_session_rollup
+        "INSERT OR REPLACE INTO ai_session_rollup
              (ai_project, ai_tool, ai_session_id, hostname,
               ai_transcript_path, first_seen, last_seen, event_count,
               title, title_provenance)
@@ -1268,10 +1226,8 @@ pub fn refresh_ai_session_rollup(pool: &DbPool) -> Result<usize> {
          FROM _ai_rollup_staging",
         [],
     )?;
-    // The staged count is already known from Phase 1 — use it directly rather than
-    // running a post-INSERT COUNT(*) inside the IMMEDIATE transaction, which
-    // unnecessarily extends write-lock hold time.
-    let row_count = staged;
+    let row_count: i64 =
+        tx.query_row("SELECT COUNT(*) FROM ai_session_rollup", [], |r| r.get(0))?;
     tx.execute(
         "UPDATE ai_session_rollup_meta
             SET refreshed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
@@ -1286,7 +1242,9 @@ pub fn refresh_ai_session_rollup(pool: &DbPool) -> Result<usize> {
     // back into the pool. Best-effort: a failure here doesn't affect the
     // already-committed swap.
     let _ = conn.execute("DROP TABLE IF EXISTS _ai_rollup_staging", []);
-    Ok(row_count as usize)
+    Ok(RollupRefresh::Refreshed {
+        row_count: row_count as usize,
+    })
 }
 
 // -----------------------------------------------------------------------------
