@@ -1,6 +1,6 @@
 use bollard::container::LogOutput;
 use bytes::Bytes;
-use wiremock::matchers::{method, path_regex};
+use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::*;
@@ -10,7 +10,15 @@ use crate::docker_ingest::parser::log_output_to_entry;
 async fn mocked_docker_engine_fixture_lists_containers_and_maps_log_frame() {
     let server = MockServer::start().await;
     Mock::given(method("GET"))
-        .and(path_regex(r"^/(v[0-9.]+/)?containers/json$"))
+        .and(path("/version"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "ApiVersion": "1.56"
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/v1.56/containers/json"))
         .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!([
             {
                 "Id": "abcdef1234567890",
@@ -25,7 +33,9 @@ async fn mocked_docker_engine_fixture_lists_containers_and_maps_log_frame() {
         .mount(&server)
         .await;
 
-    let client = DockerHostClient::connect(&server.uri()).expect("client should connect");
+    let client = DockerHostClient::connect(&server.uri())
+        .await
+        .expect("client should connect");
     let containers = client
         .list_containers()
         .await
