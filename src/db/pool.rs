@@ -171,7 +171,7 @@ pub(crate) fn test_write_lock() -> parking_lot::ReentrantMutexGuard<'static, ()>
 pub struct WriteConn {
     conn: r2d2::PooledConnection<SqliteConnectionManager>,
     _guard: parking_lot::ReentrantMutexGuard<'static, ()>,
-    _admission: parking_lot::ReentrantMutexGuard<'static, ()>,
+    _admission: Option<parking_lot::ReentrantMutexGuard<'static, ()>>,
 }
 
 impl std::ops::Deref for WriteConn {
@@ -205,7 +205,9 @@ impl std::fmt::Debug for WriteConn {
 /// Graph projection stages on a dedicated connection, so it cannot consume the
 /// pooled connection this lock-first path is waiting to acquire.
 pub fn write_conn(pool: &DbPool) -> Result<WriteConn> {
-    let admission = write_admission();
+    // A nested writer already owns the lock. Taking admission then could
+    // deadlock with an ordinary writer waiting for that same lock.
+    let admission = (!WRITE_LOCK.is_owned_by_current_thread()).then(write_admission);
     let guard = write_lock();
     let conn = pool.get()?;
     Ok(WriteConn {
@@ -218,8 +220,6 @@ pub fn write_conn(pool: &DbPool) -> Result<WriteConn> {
 /// Why a bounded [`try_write_conn_for`] gave up.
 #[derive(Debug)]
 pub(crate) enum WriteConnBusy {
-    /// Another writer held admission for the whole budget.
-    Admission,
     /// Another writer still held the process-wide write lock when the budget
     /// expired.
     Lock,
@@ -230,21 +230,16 @@ pub(crate) enum WriteConnBusy {
 /// Bounded [`write_conn`] for request-scoped writers that must report
 /// backpressure instead of queueing behind an arbitrarily long write.
 ///
-/// Admission, lock, and pool acquisition share one total `timeout`. Guards are
-/// dropped before returning an error, so a caller that retries never sleeps
-/// while holding either writer gate.
+/// Ordinary writers queue at admission. Join the shared write lock directly
+/// so a heartbeat can run between them instead of losing its place on every
+/// retry. Lock and pool acquisition still share one total `timeout`.
 pub(crate) fn try_write_conn_for(
     pool: &DbPool,
     timeout: std::time::Duration,
 ) -> std::result::Result<WriteConn, WriteConnBusy> {
     let started = Instant::now();
-    let admission = WRITE_ADMISSION
-        .try_lock_for(timeout)
-        .ok_or(WriteConnBusy::Admission)?;
-
-    let remaining = timeout.saturating_sub(started.elapsed());
     let guard = WRITE_LOCK
-        .try_lock_for(remaining)
+        .try_lock_for(timeout)
         .ok_or(WriteConnBusy::Lock)?;
 
     let remaining = timeout.saturating_sub(started.elapsed());
@@ -252,7 +247,7 @@ pub(crate) fn try_write_conn_for(
         Ok(conn) => Ok(WriteConn {
             conn,
             _guard: guard,
-            _admission: admission,
+            _admission: None,
         }),
         Err(error) => {
             drop(guard);

@@ -529,6 +529,40 @@ fn graph_staging_connection_inherits_pool_pragmas() {
 }
 
 #[test]
+fn bounded_writer_waits_only_for_active_writer_and_keeps_exclusion() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut config = test_storage_config(dir.path().join("writer-turn.db"));
+    config.pool_size = 2;
+    let pool = init_pool(&config).unwrap();
+    let admission = write_admission();
+    let writer = write_lock();
+    let (done_tx, done_rx) = std::sync::mpsc::channel();
+    std::thread::scope(|scope| {
+        scope
+            .spawn(|| {
+                let timeout = std::time::Duration::from_millis(50);
+                assert!(matches!(
+                    try_write_conn_for(&pool, timeout),
+                    Err(WriteConnBusy::Lock)
+                ));
+            })
+            .join()
+            .unwrap();
+        drop(writer);
+        scope.spawn(|| {
+            let _bounded = try_write_conn_for(&pool, std::time::Duration::from_secs(1)).unwrap();
+            assert!(WRITE_LOCK.is_owned_by_current_thread());
+            let _nested = write_conn(&pool).unwrap();
+            done_tx.send(()).unwrap();
+        });
+        // Release admission even on failure so a regression cannot hang the test.
+        let result = done_rx.recv_timeout(std::time::Duration::from_secs(3));
+        drop(admission);
+        result.unwrap();
+    });
+}
+
+#[test]
 fn bounded_write_acquisition_uses_one_total_timeout_budget() {
     let dir = tempfile::tempdir().unwrap();
     let config = test_storage_config(dir.path().join("bounded-write.db"));
@@ -537,7 +571,7 @@ fn bounded_write_acquisition_uses_one_total_timeout_budget() {
 
     let (admitted_tx, admitted_rx) = std::sync::mpsc::channel();
     let blocker = std::thread::spawn(move || {
-        let _admission = write_admission();
+        let _writer = write_lock();
         admitted_tx.send(()).unwrap();
         std::thread::sleep(std::time::Duration::from_millis(250));
     });
@@ -551,7 +585,7 @@ fn bounded_write_acquisition_uses_one_total_timeout_budget() {
     assert!(matches!(result, Err(WriteConnBusy::Pool(_))));
     assert!(
         elapsed < std::time::Duration::from_millis(1_150),
-        "admission and pool waits exceeded one timeout budget: {elapsed:?}"
+        "lock and pool waits exceeded one timeout budget: {elapsed:?}"
     );
     blocker.join().unwrap();
 }
