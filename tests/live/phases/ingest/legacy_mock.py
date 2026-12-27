@@ -14,9 +14,12 @@ class H(BaseHTTPRequestHandler):
         if path.endswith("/containers/cortexlivelegacy/json"): return self.sendj({"Id":"cortexlivelegacy","Name":"/cortex-live-legacy","Config":{"Image":"fixture:latest","Labels":{}},"State":{"Running":True}})
         if path.endswith("/containers/cortexlivelegacy/logs"):
             msg=(MARKER+"\n").encode(); body=b"\x01\x00\x00\x00"+struct.pack(">I",len(msg))+msg
-            self.send_response(200); self.send_header("Content-Type","application/vnd.docker.raw-stream"); self.send_header("Content-Length",str(len(body))); self.end_headers(); self.wfile.write(body); return
+            self.send_response(200); self.send_header("Content-Type","application/vnd.docker.multiplexed-stream"); self.send_header("Content-Length",str(len(body))); self.end_headers(); self.wfile.write(body); return
         if path.endswith("/events"):
             body=(json.dumps({"Type":"container","Action":"start","Actor":{"ID":"cortexlivelegacy","Attributes":{"name":"cortex-live-legacy","image":"fixture:latest"}},"time":1787860800,"timeNano":1787860800000000000})+"\n").encode()
-            self.send_response(200); self.send_header("Content-Type","application/json"); self.end_headers(); self.wfile.write(body); self.wfile.flush(); return
+            self.send_response(200); self.send_header("Content-Type","application/json"); self.end_headers(); self.wfile.write(body); self.wfile.flush()
+            # Docker streams events until disconnect. EOF cancels the per-container log readers.
+            self.rfile.read(1)
+            return
         self.send_error(404)
 ThreadingHTTPServer(("0.0.0.0",2375),H).serve_forever()

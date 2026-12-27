@@ -187,7 +187,7 @@ fn valid_span_input(tx: &Transaction<'_>, entry: &OtelSpanInput) -> Result<bool>
             .end_time_unix_nano
             .checked_sub(entry.start_time_unix_nano)
             != Some(entry.duration_nano)
-        || chrono::DateTime::parse_from_rfc3339(&entry.received_at).is_err()
+        || entry.received_at.parse::<jiff::Timestamp>().is_err()
         || !within_chars(&entry.span_name, MAX_SPAN_NAME_CHARS)
         || !entry
             .trace_state

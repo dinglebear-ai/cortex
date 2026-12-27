@@ -36,7 +36,7 @@ fn commit_enqueues(
 
 #[cfg(test)]
 fn enqueue_in_memory(spool: &mut SpoolState, source_key: &str, line: String) {
-    enqueue_at(spool, source_key, line, Utc::now());
+    enqueue_at(spool, source_key, line, Timestamp::now());
 }
 
 #[cfg(test)]
@@ -44,7 +44,7 @@ pub(super) fn enqueue_at(
     spool: &mut SpoolState,
     source_key: &str,
     line: String,
-    at: chrono::DateTime<Utc>,
+    at: jiff::Timestamp,
 ) {
     enqueue_canonical_at(spool, stable_source_key(source_key), line, at);
 }
@@ -53,7 +53,7 @@ pub(super) fn enqueue_canonical_at(
     spool: &mut SpoolState,
     source_key: String,
     line: String,
-    at: chrono::DateTime<Utc>,
+    at: jiff::Timestamp,
 ) {
     let sequence = {
         let legacy_next = spool.next_sequence;
@@ -75,7 +75,7 @@ pub(super) fn enqueue_canonical_at(
                 from_sequence: sequence,
                 to_sequence: sequence,
                 idempotency_key: delivery_key(&source_instance, epoch, sequence, "gap"),
-                observed_at: at.to_rfc3339(),
+                observed_at: at.display_with_offset(jiff::tz::Offset::UTC).to_string(),
                 reason_code: "record_too_large".into(),
             },
         );
@@ -86,7 +86,7 @@ pub(super) fn enqueue_canonical_at(
             source_epoch: epoch,
             sequence,
             idempotency_key: delivery_key(&source_instance, epoch, sequence, "record"),
-            observed_at: at.to_rfc3339(),
+            observed_at: at.display_with_offset(jiff::tz::Offset::UTC).to_string(),
             line,
         });
     }

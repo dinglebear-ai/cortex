@@ -12,8 +12,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, anyhow, bail};
-use chrono::Utc;
 use getrandom::fill as random_fill;
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use tokio::time::timeout;
 
@@ -566,7 +566,7 @@ impl HeartbeatCollector {
             },
             sample: HeartbeatSample {
                 sequence,
-                sampled_at: Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
+                sampled_at: crate::app::time::rfc3339_z(Timestamp::now()),
                 uptime_secs: self.started.elapsed().as_secs() as i64,
                 monotonic_ms: self.started.elapsed().as_millis() as i64,
                 collection_ms: started.elapsed().as_millis() as i64,
@@ -1598,7 +1598,7 @@ pub async fn run_agent(config: HeartbeatAgentConfig) -> Result<()> {
     let update_in_flight = Arc::new(AtomicBool::new(false));
     let update_retry_after = Arc::new(Mutex::new(None::<(String, Instant)>));
     let mut retry = RetryBuffer::new(config.retry_buffer_limit);
-    let mut sequence = chrono::Utc::now().timestamp_millis();
+    let mut sequence = jiff::Timestamp::now().as_millisecond();
     let mut attempt = 0u32;
     let mut cadence = tokio::time::interval(config.interval);
     cadence.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);

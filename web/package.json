@@ -12,26 +12,26 @@
     "test:e2e": "playwright test"
   },
   "dependencies": {
-    "next": "16.4.1",
-    "react": "19.2.7",
-    "react-dom": "19.2.7"
+    "next": "16.5.3",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
   },
   "devDependencies": {
-    "@axe-core/playwright": "4.12.1",
-    "@playwright/test": "1.61.1",
-    "@tailwindcss/postcss": "4.3.3",
-    "@types/node": "26.2.0",
-    "@types/react": "19.2.18",
-    "@types/react-dom": "19.2.4",
+    "@axe-core/playwright": "4.14.1",
+    "@playwright/test": "1.66.1",
+    "@tailwindcss/postcss": "4.3.5",
+    "@types/node": "26.6.12",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
     "eslint": "9.39.5",
-    "eslint-config-next": "16.4.1",
-    "tailwindcss": "4.3.3",
-    "typescript": "5.9.3",
-    "vitest": "4.1.12"
+    "eslint-config-next": "16.5.3",
+    "tailwindcss": "4.3.5",
+    "typescript": "6.0.3",
+    "vitest": "5.1.2"
   },
   "pnpm": {
     "overrides": {
-      "vitest>vite": "8.2.4"
+      "vitest>vite": "8.4.6"
     }
   }
 }

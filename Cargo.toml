@@ -4,7 +4,7 @@ resolver = "3"
 
 [workspace.package]
 edition = "2024"
-rust-version = "1.97.1"
+rust-version = "1.99.1"
 authors = ["dinglebear.ai <hello@dinglebear.ai>"]
 license = "AGPL-3.0-only"
 readme = "README.md"
@@ -12,7 +12,7 @@ homepage = "https://cortex.dinglebear.ai"
 repository = "https://github.com/dinglebear-ai/cortex"
 
 [workspace.dependencies]
-rmcp = { version = "=3.1.0", default-features = false }
+rmcp = { version = "=3.17.0", default-features = false }
 
 [workspace.lints.rustdoc]
 broken_intra_doc_links = "deny"
@@ -84,31 +84,29 @@ tokio-util = { version = "0.7", features = ["rt"] }
 
 # HTTP / MCP transport
 axum = "0.8"
-# Declared bound matches what Cargo.lock actually resolves (1.7.x) so docs,
-# lockfile, and code agree (full-review BM2).
 rmcp = { workspace = true, features = [
   "server",
   "macros",
   "transport-streamable-http-server",
   "transport-io",
 ] }
-tower-http = { version = "0.6", features = ["cors", "limit", "trace"] }
+tower-http = { version = "0.7", features = ["cors", "limit", "trace"] }
 
 # SQLite
-rusqlite = { version = "0.39", features = ["bundled", "vtab", "backup", "hooks"] }
-parking_lot = "0.12"
+rusqlite = { version = "0.41", features = ["bundled", "vtab", "backup", "hooks"] }
+parking_lot = "0.13"
 r2d2 = "0.8"
-r2d2_sqlite = "0.33"
+r2d2_sqlite = "0.36"
 scheduled-thread-pool = "0.2"
 
 # Syslog parsing
-syslog_loose = "0.21"
+syslog_loose = "0.24"
 
 # Docker Engine API client for optional docker-socket-proxy ingestion
-bollard = { version = "0.19", default-features = false, features = [
+bollard = { version = "0.22", default-features = false, features = [
   "http",
   "pipe",
-  "chrono",
+  "time",
 ] }
 hyper-util = { version = "0.1", features = ["client-legacy", "http1", "tokio"] }
 bytes = "1"
@@ -116,7 +114,7 @@ bytes = "1"
 # Serialization
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-serde-saphyr = { version = "2.1.1", default-features = false, features = ["deserialize"] }
+serde-saphyr = { version = "3.2.0", default-features = false, features = ["deserialize"] }
 
 # Query-string serializer/deserializer that handles `Vec<String>` from repeated
 # `?terms[]=a&terms[]=b` params (and `terms=a&terms=b`), unlike the default
@@ -124,17 +122,17 @@ serde-saphyr = { version = "2.1.1", default-features = false, features = ["deser
 # on `GET /api/ai/abuse` so the wire shape matches `AbuseSearchRequest`
 # directly (bead 0p8r.15). The reqwest client also uses it to serialize the
 # same request via `Url::query_pairs_mut` so both ends share the type.
-serde_qs = { version = "1.0", features = ["axum"] }
+serde_qs = { version = "1.1", features = ["axum"] }
 
 # Time
-chrono = { version = "0.4", features = ["serde"] }
+jiff = { version = "1", features = ["serde"] }
 
 # Config
-toml = "0.8"
-toml_edit = "0.22"
+toml = "1.2"
+toml_edit = "0.25"
 
 # OAuth + JWT (shared with lab via parameterizable lab-auth crate)
-lab-auth = { git = "https://github.com/dinglebear-ai/labby.git", rev = "0e9ce745db47afaa26e948abe2a9e70a72b8a7e7", package = "lab-auth" }
+lab-auth = { git = "https://github.com/dinglebear-ai/labby.git", rev = "a628afc59abf00a65d77a168ed038bbfaa998827", package = "labby-auth", features = ["http-axum"] }
 url = "2"
 
 # Errors
@@ -148,13 +146,13 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 
 # Utils
 anyhow = "1"
-lru = "0.18.2"
+lru = "0.19.2"
 ipnet = "2.12"
 tempfile = "3"
 regex = "1"
-sha2 = "0.10"
+sha2 = "0.11"
 getrandom = "0.4"
-hmac = "0.12"
+hmac = "0.13"
 
 futures-util = "0.3"
 async-stream = "0.3"
@@ -171,28 +169,28 @@ reqwest = { version = "0.13", default-features = false, features = ["json", "que
 serde_path_to_error = "0.1"
 
 # OTLP HTTP receiver — message types only, no gRPC transport
-opentelemetry-proto = { version = "0.32", default-features = false, features = [
+opentelemetry-proto = { version = "0.33", default-features = false, features = [
   "gen-tonic-messages",
   "logs",
   "metrics",
   "trace",
 ] }
 prost = "0.14"
-notify = "8.2.0"
-opentelemetry = "0.32"
-opentelemetry_sdk = "0.32"
-opentelemetry-otlp = "0.32"
-tracing-opentelemetry = "0.33"
+notify = "8.2.2"
+opentelemetry = "0.33"
+opentelemetry_sdk = "0.33"
+opentelemetry-otlp = "0.33"
+tracing-opentelemetry = "0.34"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 rustix = { version = "1", features = ["fs"] }
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem"] }
+windows-sys = { version = "0.101", features = ["Win32_Storage_FileSystem"] }
 
 [target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]
-sysinfo = { version = "0.39.6", default-features = false, features = ["system", "disk", "network"] }
+sysinfo = { version = "0.40.5", default-features = false, features = ["system", "disk", "network"] }
 
 [lints]
 workspace = true
@@ -225,7 +223,7 @@ codegen-units = 16
 
 [dev-dependencies]
 cortex = { path = ".", features = ["test-support"] }
-serial_test = "3"
+serial_test = "4"
 # test-util enables tokio::test(start_paused) for the listener-supervision
 # tests so backoff sleeps advance instantly instead of in real time.
 tokio = { version = "1", features = ["test-util"] }
@@ -237,4 +235,3 @@ rmcp = { workspace = true, features = [
 # Mock HTTP server for CLI HTTP client tests (bead 0p8r.5).
 wiremock = "0.6"
 tracing-test = "0.2"
-filetime = "0.2"

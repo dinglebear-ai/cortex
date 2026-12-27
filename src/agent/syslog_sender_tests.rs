@@ -195,7 +195,9 @@ fn source_quota_emits_only_maximal_contiguous_loss_intervals() {
     let source_key = "source-000000000000000000000001";
     let source = format!("host-a:{source_key}");
     let other = "host-a:source-000000000000000000000002";
-    let old = (Utc::now() - chrono::Duration::days(2)).to_rfc3339();
+    let old = (Timestamp::now() - jiff::SignedDuration::from_hours(24 * 2))
+        .display_with_offset(jiff::tz::Offset::UTC)
+        .to_string();
     let mut records = VecDeque::new();
     for sequence in [10, 12] {
         let mut item = source_record(&source, sequence);
@@ -224,7 +226,9 @@ fn source_quota_emits_only_maximal_contiguous_loss_intervals() {
 async fn status_uses_oldest_gap_when_no_records_are_queued() {
     let dir = tempfile::tempdir().unwrap();
     let sender = SyslogSender::new(String::new(), None, dir.path().join("spool.json"));
-    let old = (Utc::now() - chrono::Duration::seconds(90)).to_rfc3339();
+    let old = (Timestamp::now() - jiff::SignedDuration::from_secs(90))
+        .display_with_offset(jiff::tz::Offset::UTC)
+        .to_string();
     {
         let mut state = sender.state.lock().unwrap();
         let mut loss = gap("host-a:syslog", 1);

@@ -1,5 +1,5 @@
 use anyhow::Result;
-use chrono::Utc;
+use jiff::Timestamp;
 use std::collections::BTreeMap;
 use std::fs::File;
 use std::io::Read;
@@ -296,7 +296,9 @@ fn parse_compose_project(path: &Path, body: &str) -> ComposeProject {
         provenance: Provenance::new(
             path.display().to_string(),
             "source_inventory",
-            Utc::now().to_rfc3339(),
+            Timestamp::now()
+                .display_with_offset(jiff::tz::Offset::UTC)
+                .to_string(),
         ),
         services,
         compose_files: vec![path.display().to_string()],
@@ -350,7 +352,9 @@ fn parse_proxy_routes(path: &Path, body: &str) -> Vec<ReverseProxyRoute> {
         provenance: Provenance::new(
             path.display().to_string(),
             "source_inventory",
-            Utc::now().to_rfc3339(),
+            Timestamp::now()
+                .display_with_offset(jiff::tz::Offset::UTC)
+                .to_string(),
         ),
     }]
 }
@@ -439,7 +443,7 @@ fn merge_output(out: &mut CollectorOutput, remote: CollectorOutput) {
 fn artifact_id(prefix: &str, source: &str) -> String {
     use sha2::{Digest, Sha256};
     let digest = Sha256::digest(source.as_bytes());
-    let digest_hex = format!("{digest:x}");
+    let digest_hex = hex::encode(digest);
     format!("{prefix}:{}", &digest_hex[..32])
 }
 

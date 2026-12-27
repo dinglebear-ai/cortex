@@ -10,7 +10,7 @@ The checked-in files are authoritative: [`rust-toolchain.toml`](../rust-toolchai
 
 ## Toolchain and workspace
 
-Rust **1.97.1**, edition **2024**, is pinned by `rust-toolchain.toml` and the workspace MSRV. The toolchain includes rustfmt and Clippy. Use `rustup show active-toolchain` from the checkout to verify selection; do not override it with an unpinned `stable` command.
+Rust **1.99.1**, edition **2024**, is pinned by `rust-toolchain.toml` and the workspace MSRV. The toolchain includes rustfmt and Clippy. Use `rustup show active-toolchain` from the checkout to verify selection; do not override it with an unpinned `stable` command.
 
 The workspace has two members: the root `cortex` package (library plus explicitly declared binary) and `xtask/`. Cargo is supplied with Rust. A platform C toolchain is needed for bundled native dependencies; on macOS use the installed command-line developer tools, while Linux linker/cache choices depend on the host environment. `clang`, `mold`, and cache wrappers are not universal runtime requirements.
 
@@ -30,7 +30,7 @@ Global Cargo settings may add a linker, wrapper, jobs, or caches. Inspect them w
 
 ## Dependency policy
 
-The workspace pins `rmcp = "=3.1.0"` with default features disabled. Root runtime and dev dependencies enable their required feature sets separately. `lab-auth` is pinned to a Git revision in `Cargo.toml`. `Cargo.lock` is tracked; use `--locked` for reproducible checks and make dependency updates explicit.
+The workspace pins `rmcp = "=3.17.0"` with default features disabled. Root runtime and dev dependencies enable their required feature sets separately. `lab-auth` is pinned to a Git revision in `Cargo.toml`. `Cargo.lock` is tracked; use `--locked` for reproducible checks and make dependency updates explicit.
 
 ## Developer checks
 

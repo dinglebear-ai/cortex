@@ -1,7 +1,7 @@
 //! Agent Observatory evidence scoring and primary-worktree selection.
 
 use crate::db::agent_observatory::EvidenceTrustLevel;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 use std::fmt;
@@ -123,7 +123,7 @@ pub struct AttributionCandidate {
     pub source: String,
     pub trust: EvidenceTrustLevel,
     pub confidence: f64,
-    pub observed_at: DateTime<Utc>,
+    pub observed_at: Timestamp,
 }
 
 impl AttributionCandidate {
@@ -132,7 +132,7 @@ impl AttributionCandidate {
         worktree_id: i64,
         kind: AttributionKind,
         source: impl Into<String>,
-        observed_at: DateTime<Utc>,
+        observed_at: Timestamp,
     ) -> Self {
         let defaults = evidence_defaults(kind);
         Self {

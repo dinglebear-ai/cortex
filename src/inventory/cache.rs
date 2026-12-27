@@ -1,5 +1,5 @@
 use anyhow::Result;
-use chrono::{DateTime, Duration, Utc};
+use jiff::{SignedDuration, Timestamp};
 use serde::{Deserialize, Serialize};
 use std::io;
 
@@ -62,12 +62,12 @@ pub fn inventory_status(config: &InventoryConfig) -> InventoryCacheStatus {
     match read_json::<InventoryCacheMetadata>(&paths.normalized_json) {
         Ok(metadata) => {
             generated_at = Some(metadata.generated_at.clone());
-            if let Ok(ts) = DateTime::parse_from_rfc3339(&metadata.generated_at) {
-                let age = Utc::now().signed_duration_since(ts.with_timezone(&Utc));
-                age_seconds = Some(age.num_seconds().max(0));
+            if let Ok(ts) = metadata.generated_at.parse::<jiff::Timestamp>() {
+                let age = Timestamp::now().duration_since(ts);
+                age_seconds = Some(age.as_secs().max(0));
                 let stale_after =
                     i64::try_from(metadata.freshness.stale_after_secs).unwrap_or(i64::MAX);
-                is_stale = age > Duration::seconds(stale_after);
+                is_stale = age > SignedDuration::from_secs(stale_after);
             }
             status = if is_stale {
                 "available_stale".to_string()

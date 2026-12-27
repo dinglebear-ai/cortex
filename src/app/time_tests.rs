@@ -1,9 +1,8 @@
 use super::*;
-use chrono::TimeZone;
 
-fn fixed_now() -> DateTime<Utc> {
+fn fixed_now() -> Timestamp {
     // 2026-06-15T12:00:00Z
-    Utc.with_ymd_and_hms(2026, 6, 15, 12, 0, 0).unwrap()
+    "2026-06-15T12:00:00Z".parse().unwrap()
 }
 
 #[test]
@@ -128,4 +127,21 @@ fn excessive_relative_times_return_invalid_input() {
         ));
     }
     assert!(parse_time_arg("1000000000000d", fixed_now()).is_err());
+}
+
+#[test]
+fn date_filters_normalize_offsets_at_midnight_and_keep_sqlite_precision() {
+    let raw = "2026-03-01T00:01:02.123456789+01:00";
+    assert_eq!(
+        parse_optional_timestamp(Some(raw), "since")
+            .unwrap()
+            .as_deref(),
+        Some("2026-02-28T23:01:02.123Z")
+    );
+    assert_eq!(
+        parse_required_timestamp(raw, "since")
+            .unwrap()
+            .subsec_nanosecond(),
+        123456789
+    );
 }

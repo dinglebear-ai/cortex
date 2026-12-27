@@ -33,7 +33,7 @@ fn test_router(state: ApiState) -> axum::Router {
 #[tokio::test]
 async fn host_metrics_returns_recent_source_and_receipt_times_with_auth() {
     let (state, pool, _dir) = test_state(Some("secret".into()));
-    let time = chrono::Utc::now().timestamp_nanos_opt().unwrap();
+    let time = i64::try_from(jiff::Timestamp::now().as_nanosecond()).unwrap();
     pool.get()
         .unwrap()
         .execute(

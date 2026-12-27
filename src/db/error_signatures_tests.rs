@@ -34,10 +34,10 @@ fn insert_sig(conn: &rusqlite::Connection, hash: &str, version: i64, last_seen_a
 }
 
 fn recent_timestamp(minutes_ago: i64) -> String {
-    chrono::Utc::now()
-        .checked_sub_signed(chrono::TimeDelta::minutes(minutes_ago))
+    jiff::Timestamp::now()
+        .checked_sub(jiff::SignedDuration::from_mins(minutes_ago))
         .unwrap()
-        .format("%Y-%m-%dT%H:%M:%S%.3fZ")
+        .strftime("%Y-%m-%dT%H:%M:%S%.3fZ")
         .to_string()
 }
 

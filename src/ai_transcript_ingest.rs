@@ -231,7 +231,7 @@ fn to_log_batch_entry(
 ) -> LogBatchEntry {
     let timestamp = envelope
         .timestamp
-        .unwrap_or_else(|| chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true));
+        .unwrap_or_else(|| crate::app::time::rfc3339_z(jiff::Timestamp::now()));
     let source_ip = format!("agent-ai-transcript://{}", peer.ip());
     let metadata_json = crate::forwarded_host::bounded_metadata_json(
         serde_json::json!({
@@ -425,8 +425,9 @@ fn scrub_envelope(mut envelope: EvidenceEnvelope) -> Result<EvidenceEnvelope, &'
 /// time for the event time it attempted to provide.
 fn safe_timestamp(value: &str) -> Result<Option<String>, &'static str> {
     let scrubbed = scrub_text(value, MAX_TIMESTAMP_CHARS);
-    chrono::DateTime::parse_from_rfc3339(&scrubbed)
-        .map(|timestamp| Some(timestamp.to_rfc3339_opts(chrono::SecondsFormat::Millis, true)))
+    scrubbed
+        .parse::<jiff::Timestamp>()
+        .map(|timestamp| Some(crate::app::time::rfc3339_z(timestamp)))
         .map_err(|_| "invalid_evidence_timestamp")
 }
 

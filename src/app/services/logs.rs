@@ -193,7 +193,11 @@ impl CortexService {
         let reference_time = req
             .reference_time
             .filter(|value| !value.trim().is_empty())
-            .unwrap_or_else(|| chrono::Utc::now().to_rfc3339());
+            .unwrap_or_else(|| {
+                jiff::Timestamp::now()
+                    .display_with_offset(jiff::tz::Offset::UTC)
+                    .to_string()
+            });
         let ref_dt = parse_required_timestamp(&reference_time, "reference_time")
             .map_err(|_| ServiceError::InvalidInput("invalid reference_time format".into()))?;
 
@@ -201,8 +205,8 @@ impl CortexService {
         let limit = req.limit.unwrap_or(100).clamp(1, 500) as usize;
         let severity_min = req.severity_min.clone().unwrap_or_else(|| "info".into());
 
-        let from_dt = ref_dt - TimeDelta::minutes(window_minutes);
-        let to_dt = ref_dt + TimeDelta::minutes(window_minutes);
+        let from_dt = ref_dt - SignedDuration::from_mins(window_minutes);
+        let to_dt = ref_dt + SignedDuration::from_mins(window_minutes);
         let from = rfc3339_z(from_dt);
         let to = rfc3339_z(to_dt);
 
@@ -368,8 +372,8 @@ impl CortexService {
         let from = match req.since.as_deref() {
             Some(since) => Some(rfc3339_z(parse_required_timestamp(since, "since")?)),
             None => {
-                let anchor = until_dt.unwrap_or_else(chrono::Utc::now);
-                Some(rfc3339_z(anchor - chrono::Duration::hours(1)))
+                let anchor = until_dt.unwrap_or_else(jiff::Timestamp::now);
+                Some(rfc3339_z(anchor - jiff::SignedDuration::from_hours(1)))
             }
         };
         let group_by_app = match req.group_by.as_deref() {

@@ -20,11 +20,11 @@ impl CortexService {
     ) -> ServiceResult<TopicCorrelateResponse> {
         let until_dt = match req.until.as_deref() {
             Some(until) => parse_required_timestamp(until, "until")?,
-            None => chrono::Utc::now(),
+            None => jiff::Timestamp::now(),
         };
         let since_dt = match req.since.as_deref() {
             Some(since) => parse_required_timestamp(since, "since")?,
-            None => until_dt - chrono::Duration::hours(TOPIC_DEFAULT_LOOKBACK_HOURS),
+            None => until_dt - jiff::SignedDuration::from_hours(TOPIC_DEFAULT_LOOKBACK_HOURS),
         };
         if since_dt > until_dt {
             return Err(ServiceError::InvalidInput(

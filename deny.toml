@@ -13,19 +13,6 @@ no-default-features = false
 version = 2
 yanked = "deny"
 
-# Known advisories we've reviewed and accepted:
-ignore = [
-  # RUSTSEC-2023-0071 — Marvin Attack (RSA timing side-channel) in the `rsa` crate.
-  # Two lab-auth paths: jsonwebtoken -> rsa v0.9.10, plus direct rsa v0.10.0-rc.18.
-  # Owner: cortex maintainer. Re-reviewed 2026-08-18: cargo audit still reports
-  # no fixed release for either version. Review every release; next review no later
-  # than 2026-11-30 or when lab-auth/jsonwebtoken offers a hardened path. The
-  # pinned source uses RSA for JWT signing/verification and signing-key management;
-  # Cortex/lab-auth has no RSA ciphertext-decryption path. REMOVE when lab-auth
-  # migrates to a hardened RSA path or a fix ships upstream.
-  { id = "RUSTSEC-2023-0071", reason = "no fix available; JWT-only usage via lab-auth; not on PKCS#1 v1.5 decrypt path" },
-]
-
 # ── Licenses ──────────────────────────────────────────────────────────────────
 
 [licenses]
@@ -80,6 +67,6 @@ unknown-registry = "deny"
 unknown-git = "deny"
 allow-registry = ["https://github.com/rust-lang/crates.io-index"]
 allow-git = [
-  # lab-auth is vendored from the private labby mono-repo at a pinned rev
+  # labby-auth is pinned to a revision of the Labby workspace.
   "https://github.com/dinglebear-ai/labby.git",
 ]

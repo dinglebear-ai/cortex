@@ -2,9 +2,7 @@
 set -euo pipefail
 
 notification_mcp() {
-  local args="$1" out="$2" status
-  status="$(curl -sS --max-time 12 -o "$out" -w '%{http_code}' -H 'Host: localhost' -H "Authorization: Bearer $LIVE_CORTEX_TOKEN" -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' --data-binary "$(jq -cn --argjson a "$args" '{jsonrpc:"2.0",id:17,method:"tools/call",params:{name:"cortex",arguments:$a}}')" "http://127.0.0.1:$LIVE_HTTP_PORT/mcp")"
-  [[ "$status" == 200 ]]
+  mcp_http "$LIVE_CORTEX_TOKEN" "$(jq -cn --argjson a "$1" '{jsonrpc:"2.0",id:17,method:"tools/call",params:{name:"cortex",arguments:$a}}')" "$2" 12
 }
 notification_control() {
   docker compose -p "$LIVE_COMPOSE_PROJECT" -f "$LIVE_PROJECT_ROOT/tests/live/profiles/isolated/compose.yaml" -f "$LIVE_PROJECT_ROOT/tests/live/profiles/notifications/compose.yaml" exec -T apprise wget -qO- --header="Authorization: Bearer $LIVE_APPRISE_CONTROL_TOKEN" --header='Content-Type: application/json' --post-data="$(jq -cn --argjson s "$1" '{sequence:$s}')" http://127.0.0.1:8000/control >/dev/null

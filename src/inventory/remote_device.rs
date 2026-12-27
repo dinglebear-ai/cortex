@@ -1,5 +1,5 @@
-use chrono::Utc;
 use futures_util::stream::{FuturesUnordered, StreamExt};
+use jiff::Timestamp;
 use serde_json::json;
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -88,7 +88,9 @@ fn normalize_host(host_alias: &str, body: &str, out: &mut CollectorOutput) {
         push_unique(&mut ips, ip.to_string());
     }
 
-    let collected_at = Utc::now().to_rfc3339();
+    let collected_at = Timestamp::now()
+        .display_with_offset(jiff::tz::Offset::UTC)
+        .to_string();
     let hostname = facts
         .get("hostname")
         .cloned()
@@ -157,7 +159,9 @@ fn parse_storage(host: &str, line: &str) -> Option<StorageSummary> {
         provenance: Provenance::new(
             format!("{host}:df -PT"),
             "source_inventory",
-            Utc::now().to_rfc3339(),
+            Timestamp::now()
+                .display_with_offset(jiff::tz::Offset::UTC)
+                .to_string(),
         ),
     })
 }

@@ -1,7 +1,7 @@
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU8, AtomicU64, AtomicUsize, Ordering};
 
-use chrono::Utc;
+use jiff::Timestamp;
 use serde::Serialize;
 
 /// Lifecycle state of a syslog listener task, stored as an `AtomicU8`.
@@ -197,7 +197,7 @@ impl RuntimeObservability {
         self.syslog_tcp_connections_closed
             .fetch_add(1, Ordering::Relaxed);
         self.syslog_tcp_connections_active
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| {
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |n| {
                 Some(n.saturating_sub(1))
             })
             .ok();
@@ -280,7 +280,7 @@ impl RuntimeObservability {
 
     pub fn record_docker_ingest_host_stream_ended(&self) {
         self.docker_ingest_host_streams_active
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| {
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |n| {
                 Some(n.saturating_sub(1))
             })
             .ok();
@@ -293,7 +293,7 @@ impl RuntimeObservability {
 
     pub fn record_docker_ingest_container_stream_ended(&self) {
         self.docker_ingest_container_streams_active
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| {
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |n| {
                 Some(n.saturating_sub(1))
             })
             .ok();
@@ -504,15 +504,16 @@ impl RuntimeObservability {
 }
 
 fn now_millis() -> i64 {
-    Utc::now().timestamp_millis()
+    Timestamp::now().as_millisecond()
 }
 
 fn millis_to_iso(millis: i64) -> Option<String> {
     if millis == 0 {
         return None;
     }
-    chrono::DateTime::<Utc>::from_timestamp_millis(millis)
-        .map(|timestamp| timestamp.format("%Y-%m-%dT%H:%M:%S%.3fZ").to_string())
+    jiff::Timestamp::from_millisecond(millis)
+        .ok()
+        .map(crate::app::time::rfc3339_z)
 }
 
 fn now_iso() -> String {

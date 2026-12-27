@@ -1,6 +1,6 @@
 use anyhow::{Context, Result};
-use chrono::Utc;
 use futures_util::stream::{FuturesUnordered, StreamExt};
+use jiff::Timestamp;
 use serde::Serialize;
 use std::collections::HashSet;
 use std::time::Instant;
@@ -49,7 +49,9 @@ pub async fn refresh_inventory_with_inventory(
     let paths = InventoryPaths::new(config.root.clone());
     paths.ensure_private_dirs()?;
     let _lock = RefreshLock::acquire(&paths.lock_file)?;
-    let started = Utc::now().to_rfc3339();
+    let started = Timestamp::now()
+        .display_with_offset(jiff::tz::Offset::UTC)
+        .to_string();
     let run_id = run_id();
     let timer = Instant::now();
     let mut inventory = HomelabInventory::empty(run_id.clone(), started.clone());
@@ -196,7 +198,9 @@ pub async fn refresh_inventory_with_inventory(
     }
     apply_section_caps(&mut inventory);
     inventory.recompute_summary();
-    let finished = Utc::now().to_rfc3339();
+    let finished = Timestamp::now()
+        .display_with_offset(jiff::tz::Offset::UTC)
+        .to_string();
     let has_output = inventory_has_output(&inventory);
     let has_collection_errors = !inventory.collection_errors.is_empty();
     let status = if has_output && !has_collection_errors {
@@ -299,7 +303,9 @@ where
     F: Future<Output = CollectorOutput> + Send + 'a,
 {
     Box::pin(async move {
-        let started = Utc::now().to_rfc3339();
+        let started = Timestamp::now()
+            .display_with_offset(jiff::tz::Offset::UTC)
+            .to_string();
         let t = Instant::now();
         let out = match tokio::time::timeout(deadline, future).await {
             Ok(output) => output,
@@ -308,7 +314,9 @@ where
         (
             name,
             started,
-            Utc::now().to_rfc3339(),
+            Timestamp::now()
+                .display_with_offset(jiff::tz::Offset::UTC)
+                .to_string(),
             t.elapsed().as_millis(),
             out,
         )
@@ -334,7 +342,9 @@ fn collection_timeout_results(
     collector_names
         .into_iter()
         .map(|name| {
-            let now = Utc::now().to_rfc3339();
+            let now = Timestamp::now()
+                .display_with_offset(jiff::tz::Offset::UTC)
+                .to_string();
             let mut output = CollectorOutput::new(name);
             output.warn("collection_timeout", warning.clone());
             (name, now.clone(), now, deadline_ms, output)
@@ -400,7 +410,11 @@ fn inventory_has_output(inventory: &HomelabInventory) -> bool {
 }
 
 fn run_id() -> String {
-    format!("inv-{}-{}", Utc::now().timestamp(), std::process::id())
+    format!(
+        "inv-{}-{}",
+        Timestamp::now().as_second(),
+        std::process::id()
+    )
 }
 
 #[cfg(test)]

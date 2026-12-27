@@ -16,7 +16,7 @@ async fn accepted_otlp_identifier_boundaries_are_queryable() {
           value_json,received_at)
          VALUES ('boundary',?4,'gauge',?1,?2,?3,'{}','2026-09-30T00:00:00Z')",
             rusqlite::params![
-                Utc::now().timestamp_nanos_opt().unwrap(),
+                i64::try_from(Timestamp::now().as_nanosecond()).unwrap(),
                 hostname,
                 service_name,
                 metric_name

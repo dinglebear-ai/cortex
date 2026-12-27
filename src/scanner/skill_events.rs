@@ -392,8 +392,8 @@ pub(crate) fn codex_skill_read_summary(value: &serde_json::Value) -> Option<Stri
         }
         None if user_skill => name.to_owned(),
         _ => format!(
-            "unresolved-skill-read-{:x}",
-            Sha256::digest(path.as_bytes())
+            "unresolved-skill-read-{}",
+            hex::encode(Sha256::digest(path.as_bytes()))
         ),
     };
     Some(serde_json::json!({"cortex_skill_read": name}).to_string())

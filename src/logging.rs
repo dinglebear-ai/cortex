@@ -181,7 +181,7 @@ where
         let level = *event.metadata().level();
 
         // Timestamp (HH:MM:SS local)
-        let ts = chrono::Local::now().format("%H:%M:%S").to_string();
+        let ts = jiff::ZonedDateTime::now().strftime("%H:%M:%S").to_string();
         if ansi {
             write!(writer, "{}  ", aurora::dim(&ts))?;
         } else {

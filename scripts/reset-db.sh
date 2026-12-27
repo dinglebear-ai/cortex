@@ -5,13 +5,13 @@
 #   bash scripts/reset-db.sh
 #   bash scripts/reset-db.sh --force
 #   bash scripts/reset-db.sh --backup-dir ./backups
-#   bash scripts/reset-db.sh --include-auth   # ALSO wipe auth.db + auth-jwt.pem
+#   bash scripts/reset-db.sh --include-auth   # ALSO wipe auth.db + auth-jwt.pem + auth-token.key
 #
 # Default backup dir: ./backups/
 # Default DB path: ${CORTEX_DB_PATH:-./data/cortex.db}
 #
 # By default this script ONLY touches the syslog log database. Auth state
-# (auth.db + auth-jwt.pem) is NEVER deleted unless `--include-auth` is passed.
+# (auth.db + auth-jwt.pem + auth-token.key) is NEVER deleted unless `--include-auth` is passed.
 # Wiping the JWT key invalidates every issued access/refresh token — only do
 # so during a deliberate credential rotation.
 
@@ -33,12 +33,12 @@ Creates a WAL-safe SQLite backup first, then deletes the live syslog DB files:
 
 With --include-auth, ALSO backs up and wipes the auth state:
   - <auth.db>, <auth.db>-wal, <auth.db>-shm
-  - <auth-jwt.pem>
+  - <auth-jwt.pem>, <auth-token.key>
 
 Options:
   --backup-dir DIR  Directory for the timestamped backup file (default: ./backups)
   --force           Skip the interactive confirmation prompt
-  --include-auth    Also wipe lab-auth state (auth.db + auth-jwt.pem)
+  --include-auth    Also wipe lab-auth state (auth.db + auth-jwt.pem + auth-token.key)
   --help            Show this help text
 
 Environment:
@@ -116,10 +116,11 @@ if [[ "$FORCE" -ne 1 ]]; then
         echo "ALSO wiping auth state (--include-auth):"
         echo "  $AUTH_DB_PATH (+ -wal, -shm)"
         echo "  $AUTH_KEY_PATH"
+        echo "  $DB_DIR/auth-token.key"
         echo "  WARNING: every issued access/refresh token will be invalidated."
     else
         echo
-        echo "Auth state ($AUTH_DB_PATH, $AUTH_KEY_PATH) will be left in place."
+        echo "Auth state ($AUTH_DB_PATH, $AUTH_KEY_PATH, $DB_DIR/auth-token.key) will be left in place."
         echo "Pass --include-auth to wipe it as well (rotates the JWT key)."
     fi
     echo
@@ -164,6 +165,11 @@ if [[ "$INCLUDE_AUTH" -eq 1 ]]; then
         AUTH_FILES_WIPED=1
     else
         echo "Auth JWT key not found at ${AUTH_KEY_PATH}; nothing to reset"
+    fi
+    if [[ -f "$DB_DIR/auth-token.key" ]]; then
+        install -m 600 "$DB_DIR/auth-token.key" "$BACKUP_DIR/auth-token-pre-reset-$TIMESTAMP.key"
+        rm -f "$DB_DIR/auth-token.key"
+        AUTH_FILES_WIPED=1
     fi
     if [[ "$AUTH_FILES_WIPED" -eq 1 ]]; then
         echo "Auth state reset: every issued access/refresh token is now invalid."

@@ -143,9 +143,7 @@ impl CortexService {
                 hash
             )));
         }
-        let now = chrono::Utc::now()
-            .format("%Y-%m-%dT%H:%M:%S%.3fZ")
-            .to_string();
+        let now = crate::app::time::rfc3339_z(jiff::Timestamp::now());
         let now_clone = now.clone();
         let actor_clone = actor_owned.clone();
         let hash_clone = hash.clone();
@@ -212,9 +210,7 @@ impl CortexService {
                 hash
             )));
         }
-        let now = chrono::Utc::now()
-            .format("%Y-%m-%dT%H:%M:%S%.3fZ")
-            .to_string();
+        let now = crate::app::time::rfc3339_z(jiff::Timestamp::now());
         let actor_clone = actor_owned.clone();
         let hash_clone = hash.clone();
         self.run_db("unack_error.commit", move |pool| {

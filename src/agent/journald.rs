@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
-use chrono::Utc;
+use jiff::Timestamp;
 use tokio::io::{AsyncBufReadExt, BufReader};
 
 use super::syslog_sender::{SyslogSender, format_rfc5424, local0_pri};
@@ -77,7 +77,7 @@ fn parse_entry(hostname: &str, line: &str) -> Option<String> {
 
     let procid = v.get("_PID").and_then(|p| p.as_str()).unwrap_or("-");
 
-    let ts = Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+    let ts = crate::app::time::rfc3339_z(Timestamp::now());
     Some(format_rfc5424(
         local0_pri(priority),
         &ts,

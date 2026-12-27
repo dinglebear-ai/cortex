@@ -904,7 +904,9 @@ fn external_disk_pressure_does_not_delete() {
 #[test]
 fn self_trim_respects_err_floor() {
     let (pool, dir) = test_pool();
-    let now = chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string();
+    let now = jiff::Timestamp::now()
+        .strftime("%Y-%m-%dT%H:%M:%SZ")
+        .to_string();
     // One large, deletable info row (oldest) + several recent err+ rows that the
     // floor protects. The err rows are big enough that, even after the info row is
     // trimmed, the DB stays over the recovery target.
@@ -980,12 +982,12 @@ fn make_entry_from(
 #[test]
 fn err_floor_per_source_cap_evicts_excess() {
     let (pool, dir) = test_pool();
-    let now = chrono::Utc::now();
+    let now = jiff::Timestamp::now();
     // Five large err rows from the SAME source IP, all recent, staggered by second.
     let mut msgs = Vec::new();
     for i in 0..5 {
-        let ts = (now - chrono::TimeDelta::seconds(10 - i))
-            .format("%Y-%m-%dT%H:%M:%SZ")
+        let ts = (now - jiff::SignedDuration::from_secs(10 - i))
+            .strftime("%Y-%m-%dT%H:%M:%SZ")
             .to_string();
         let msg = format!("err-{i}-{}", "z".repeat(700_000));
         insert_logs_batch(
@@ -1054,12 +1056,12 @@ fn err_floor_window_evicts_stale_err() {
         ],
     )
     .unwrap();
-    let now = chrono::Utc::now();
+    let now = jiff::Timestamp::now();
     // Stale err: 48h ago, well outside a 1h window → NOT protected → deletable.
-    let stale_ts = (now - chrono::TimeDelta::hours(48))
-        .format("%Y-%m-%dT%H:%M:%SZ")
+    let stale_ts = (now - jiff::SignedDuration::from_hours(48))
+        .strftime("%Y-%m-%dT%H:%M:%SZ")
         .to_string();
-    let recent_ts = now.format("%Y-%m-%dT%H:%M:%SZ").to_string();
+    let recent_ts = now.strftime("%Y-%m-%dT%H:%M:%SZ").to_string();
     update_received_at(&pool, &big_stale_err, &stale_ts);
     update_received_at(&pool, &big_recent_err, &recent_ts);
 
@@ -1306,7 +1308,9 @@ fn test_purge_by_tag_window_respects_cutoff_boundary() {
     update_received_at(
         &pool,
         "fresh",
-        &chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string(),
+        &jiff::Timestamp::now()
+            .strftime("%Y-%m-%dT%H:%M:%SZ")
+            .to_string(),
     );
 
     let deleted = super::purge_by_tag_window(&pool, "adguard-allowed", 7, 0).unwrap();
@@ -1423,7 +1427,7 @@ fn err_floor_window_matches_fractional_second_received_at() {
 
     // Place the protected err row's received_at in the SAME WHOLE SECOND as the
     // floor cutoff, with a `.999` fractional part. The cutoff is computed inside
-    // the function as `Utc::now() - window_hours`; we mirror that here. This is
+    // the function as `Timestamp::now() - window_hours`; we mirror that here. This is
     // the only arrangement that exercises bug #2: a row a few seconds inside the
     // window never reaches the fractional position (the date/second fields
     // differ), so it passes under BOTH formats and proves nothing.
@@ -1435,7 +1439,7 @@ fn err_floor_window_matches_fractional_second_received_at() {
     //     the char after "SS" is '.'(0x2E) < 'Z'(0x5A), so row < cutoff → NOT
     //     protected → deleted.
     //
-    // Determinism: the function captures its OWN `Utc::now()` between our two
+    // Determinism: the function captures its OWN `Timestamp::now()` between our two
     // bracket reads (`now_before` … `enforce_storage_budget` … `now_after`).
     // We only assert when BOTH brackets floor `(now − window)` to the SAME whole
     // second — which, since the function's `now` lies between them and floor is
@@ -1443,9 +1447,9 @@ fn err_floor_window_matches_fractional_second_received_at() {
     // whole-second boundary was crossed mid-op (possible under heavy parallel
     // load), the arrangement is invalid, so we retry with fresh data instead of
     // flaking — no wall-clock-headroom guessing.
-    let floor_minus_window = |t: chrono::DateTime<chrono::Utc>| {
-        (t - chrono::TimeDelta::hours(window_hours))
-            .format("%Y-%m-%dT%H:%M:%S")
+    let floor_minus_window = |t: jiff::Timestamp| {
+        (t - jiff::SignedDuration::from_hours(window_hours))
+            .strftime("%Y-%m-%dT%H:%M:%S")
             .to_string()
     };
 
@@ -1462,7 +1466,7 @@ fn err_floor_window_matches_fractional_second_received_at() {
         // Oldest, deletable info row.
         update_received_at(&pool, &big_info, "2026-01-01T00:00:00Z");
 
-        let now_before = chrono::Utc::now();
+        let now_before = jiff::Timestamp::now();
         let boundary_second = floor_minus_window(now_before);
         let recent_ts = format!("{boundary_second}.999Z");
         update_received_at(&pool, &big_err, &recent_ts);
@@ -1477,7 +1481,7 @@ fn err_floor_window_matches_fractional_second_received_at() {
         config.err_floor_per_source_cap = 10_000;
 
         let outcome = enforce_storage_budget(&pool, &config).unwrap();
-        let now_after = chrono::Utc::now();
+        let now_after = jiff::Timestamp::now();
 
         // Boundary crossed during the op → the function's cutoff second may not
         // match our fixture. Discard this attempt and rebuild.
@@ -1519,10 +1523,9 @@ fn self_trim_falls_through_to_heartbeats_when_logs_floor_protected() {
     // are NEWER, so oldest_telemetry_source picks logs first — and that chunk is
     // fully protected (0 deleted). Deletable heartbeats remain.
     let big_err = "err-protected-".repeat(120_000);
-    let now = chrono::Utc::now();
-    let err_ts =
-        (now - chrono::TimeDelta::minutes(10)).to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
-    let hb_ts = now.to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+    let now = jiff::Timestamp::now();
+    let err_ts = crate::app::time::rfc3339_z(now - jiff::SignedDuration::from_mins(10));
+    let hb_ts = crate::app::time::rfc3339_z(now);
 
     insert_logs_batch(&pool, &[make_entry(&err_ts, "host-a", "err", &big_err)]).unwrap();
     update_received_at(&pool, &big_err, &err_ts);
@@ -1642,7 +1645,7 @@ fn test_purge_old_llm_invocations_millisecond_precision_ordering() {
 
     // Directly exercise the cutoff-comparison SQL with a hand-built cutoff
     // straddling the two rows, to pin down true chronological behavior
-    // independent of `Utc::now()` in the production function.
+    // independent of `Timestamp::now()` in the production function.
     let cutoff = "2020-01-01T00:00:50.500000Z";
     let conn = pool.get().unwrap();
     let deleted = conn
@@ -1674,7 +1677,7 @@ fn test_purge_old_llm_invocations_millisecond_precision_ordering() {
 
 /// End-to-end regression test through the real production function: the
 /// cutoff it formats must retain millisecond precision so that a row
-/// inserted a fraction of a second before `Utc::now() - retention_days` is
+/// inserted a fraction of a second before `Timestamp::now() - retention_days` is
 /// correctly purged instead of surviving due to a lexicographic-comparison
 /// mismatch against a coarser cutoff string.
 #[test]
@@ -1685,9 +1688,11 @@ fn test_purge_old_llm_invocations_cutoff_has_fractional_seconds() {
     // margin would be too tight here: both the stored timestamp and the
     // cutoff are formatted at millisecond precision, so rounding/truncation
     // could collapse a 1ms delta to zero and make this test flaky).
-    let boundary =
-        (chrono::Utc::now() - chrono::TimeDelta::days(90) - chrono::TimeDelta::seconds(1))
-            .to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+    let boundary = (jiff::Timestamp::now()
+        - jiff::SignedDuration::from_hours(24 * 90)
+        - jiff::SignedDuration::from_secs(1))
+    .strftime("%Y-%m-%dT%H:%M:%S%.3fZ")
+    .to_string();
     insert_llm_invocation(&pool, "at-boundary", &boundary);
 
     let deleted = purge_old_llm_invocations(&pool, 90, 1000).unwrap();
@@ -1730,10 +1735,9 @@ fn host_heartbeats_id_is_autoincrement_so_orphan_rowids_stay_orphans() {
 #[test]
 fn err_floor_separates_ipv6_and_uri_sources_but_groups_ephemeral_ipv4_ports() {
     let (pool, dir) = test_pool();
-    let now = chrono::Utc::now();
-    let old =
-        (now - chrono::TimeDelta::seconds(10)).to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
-    let new = now.to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+    let now = jiff::Timestamp::now();
+    let old = crate::app::time::rfc3339_z(now - jiff::SignedDuration::from_secs(10));
+    let new = crate::app::time::rfc3339_z(now);
     for (index, (first, second)) in [
         ("[2001:db8::1]:5100", "[2001:db8::1]:5200"),
         ("[2001:db8::2]:5100", "[2001:db8::2]:5200"),

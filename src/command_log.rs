@@ -6,7 +6,7 @@ use std::sync::LazyLock;
 use std::time::Instant;
 
 use anyhow::{Context, Result, bail};
-use chrono::{DateTime, SecondsFormat, TimeZone, Utc};
+use jiff::Timestamp;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 
@@ -53,7 +53,7 @@ pub struct CommandLogImportResult {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ZshHistoryRecord {
-    pub started_at: DateTime<Utc>,
+    pub started_at: Timestamp,
     pub duration_secs: u64,
     pub command: String,
 }
@@ -712,10 +712,10 @@ pub fn run_agent_command_wrapper(spool_path: &Path, command_args: &[String]) -> 
     let cwd = std::env::current_dir()
         .ok()
         .map(|path| path.display().to_string());
-    let started = Utc::now();
+    let started = Timestamp::now();
     let timer = Instant::now();
     let status = command_status(command_args, &command).context("run wrapped command")?;
-    let finished = Utc::now();
+    let finished = Timestamp::now();
     let duration_ms = timer.elapsed().as_millis().min(u128::from(u64::MAX)) as u64;
     let record = AgentCommandSpoolRecord {
         started_at: rfc3339(started),
@@ -874,7 +874,7 @@ pub fn parse_zsh_extended_history_line(line: &str) -> Option<ZshHistoryRecord> {
     let (duration, command) = rest.split_once(';')?;
     let epoch = epoch.trim().parse::<i64>().ok()?;
     let duration_secs = duration.trim().parse::<u64>().ok()?;
-    let started_at = Utc.timestamp_opt(epoch, 0).single()?;
+    let started_at = jiff::Timestamp::from_second(epoch).ok()?;
     Some(ZshHistoryRecord {
         started_at,
         duration_secs,
@@ -942,7 +942,7 @@ fn atuin_record_to_entry(
 ) -> Option<LogBatchEntry> {
     let secs = record.timestamp_ns.div_euclid(1_000_000_000);
     let nanos = record.timestamp_ns.rem_euclid(1_000_000_000) as u32;
-    let started_at = DateTime::<Utc>::from_timestamp(secs, nanos)?;
+    let started_at = jiff::Timestamp::new(secs, nanos as i32).ok()?;
     let command = scrub_command(&record.command);
     let exit_status = if record.exit_status >= 0 {
         Some(record.exit_status)
@@ -1386,21 +1386,21 @@ fn schema_version_one() -> u32 {
 }
 
 fn normalize_or_now(value: &str) -> String {
-    match DateTime::parse_from_rfc3339(value) {
-        Ok(dt) => rfc3339(dt.with_timezone(&Utc)),
+    match value.parse::<jiff::Timestamp>() {
+        Ok(dt) => rfc3339(dt),
         Err(e) => {
             tracing::warn!(
                 raw_timestamp = value,
                 error = %e,
                 "agent command spool record has unparseable started_at; substituting import time"
             );
-            rfc3339(Utc::now())
+            rfc3339(Timestamp::now())
         }
     }
 }
 
-fn rfc3339(value: DateTime<Utc>) -> String {
-    value.to_rfc3339_opts(SecondsFormat::Millis, true)
+fn rfc3339(value: Timestamp) -> String {
+    crate::app::time::rfc3339_z(value)
 }
 
 fn hostname() -> String {

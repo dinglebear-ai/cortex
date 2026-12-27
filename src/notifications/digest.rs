@@ -161,7 +161,7 @@ pub(crate) async fn run_digest(
             entries.iter().map(|e| e.total_logs).sum::<i64>()
         );
 
-        let today = chrono::Utc::now().format("%Y-%m-%d").to_string();
+        let today = jiff::Timestamp::now().strftime("%Y-%m-%d").to_string();
         let params = OutboxInsertParams {
             dedup_key: format!("daily_digest:{today}"),
             rule_id: "daily_digest".to_string(),
@@ -264,6 +264,15 @@ fn parse_cron_hour_minute(cron: &str) -> (u32, u32) {
     (hour, minute)
 }
 
+fn digest_due(
+    now: &jiff::ZonedDateTime,
+    last_fired: Option<jiff::civil::Date>,
+    target_minutes: u32,
+) -> bool {
+    let minutes = now.hour() as u32 * 60 + now.minute() as u32;
+    last_fired != Some(now.date()) && minutes.abs_diff(target_minutes) <= 2
+}
+
 /// Spawn the digest task.
 ///
 /// Wakes every 60s and fires when the local clock matches the cron
@@ -271,8 +280,7 @@ fn parse_cron_hour_minute(cron: &str) -> (u32, u32) {
 ///
 /// Quiet hours are intentionally unsupported today. Config loading rejects
 /// `[notifications.quiet_hours]` explicitly so operators cannot mistake this
-/// planned policy for active behavior. Add the table only when
-/// chrono-tz is available.
+/// planned policy for active behavior.
 pub(crate) fn spawn_digest(
     pool: Arc<DbPool>,
     permit_sem: Arc<Semaphore>,
@@ -283,19 +291,20 @@ pub(crate) fn spawn_digest(
         return None;
     }
     let (target_hour, target_minute) = parse_cron_hour_minute(&cfg.digest_cron_local);
+    let target_minutes = target_hour * 60 + target_minute;
     let handle = tokio::spawn(async move {
-        let mut last_fired_date: Option<chrono::NaiveDate> = None;
+        let mut last_fired_date: Option<jiff::civil::Date> = None;
         // Retryable failures recorded for `retry_date`; both reset when the
         // calendar day rolls over so each day gets a fresh budget.
-        let mut retry_date: Option<chrono::NaiveDate> = None;
+        let mut retry_date: Option<jiff::civil::Date> = None;
         let mut failed_attempts: u32 = 0;
         loop {
             // Align sleep to the next minute boundary to avoid slowly drifting
             // away from the configured time. Uses a minimum of 100ms to prevent
             // tight loops near the boundary.
-            let now = chrono::Local::now();
+            let now = jiff::ZonedDateTime::now();
             let seconds_into_minute = now.second() as u64;
-            let millis_into_second = now.timestamp_subsec_millis() as u64;
+            let millis_into_second = now.millisecond() as u64;
             let sleep_ms = if seconds_into_minute == 0 && millis_into_second == 0 {
                 60_000u64
             } else {
@@ -307,13 +316,9 @@ pub(crate) fn spawn_digest(
                 _ = tokio::time::sleep(tokio::time::Duration::from_millis(sleep_ms.max(100))) => {}
             }
 
-            let now = chrono::Local::now();
-            let today = now.date_naive();
-            let already_fired = last_fired_date == Some(today);
-            let minutes_now = now.hour() * 60 + now.minute();
-            let minutes_target = target_hour * 60 + target_minute;
-            let minutes_diff = minutes_now.abs_diff(minutes_target);
-            if !already_fired && minutes_diff <= 2 {
+            let now = jiff::ZonedDateTime::now();
+            let today = now.date();
+            if digest_due(&now, last_fired_date, target_minutes) {
                 match run_digest(Arc::clone(&pool), Arc::clone(&permit_sem), &cfg).await {
                     Ok(()) => last_fired_date = Some(today),
                     Err(e) => {
@@ -349,8 +354,6 @@ pub(crate) fn spawn_digest(
     });
     Some(handle)
 }
-
-use chrono::Timelike;
 
 #[cfg(test)]
 #[path = "digest_tests.rs"]

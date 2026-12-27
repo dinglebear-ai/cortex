@@ -34,7 +34,10 @@ fn v2_fingerprint_with_locator(
     evidence.source.title_provenance = None;
     evidence.source.locator = locator.to_string();
     let encoded = serde_json::to_vec(&evidence)?;
-    Ok(format!("evidence-v2:sha256:{:x}", Sha256::digest(encoded)))
+    Ok(format!(
+        "evidence-v2:sha256:{}",
+        hex::encode(Sha256::digest(encoded))
+    ))
 }
 
 fn envelope_fingerprint(envelope: &EvidenceEnvelope) -> anyhow::Result<String> {
@@ -50,8 +53,8 @@ fn transient_v3_fingerprint(envelope: &EvidenceEnvelope) -> anyhow::Result<Strin
     evidence.source.title_provenance = None;
     evidence.source.locator.clear();
     Ok(format!(
-        "evidence-v3:sha256:{:x}",
-        Sha256::digest(serde_json::to_vec(&evidence)?)
+        "evidence-v3:sha256:{}",
+        hex::encode(Sha256::digest(serde_json::to_vec(&evidence)?))
     ))
 }
 
@@ -93,7 +96,12 @@ fn old_fingerprint_matches(
     // An exact old hash is sufficient even if bounded log metadata omitted
     // its source fields. Canonical metadata is needed only when mutable title
     // or locator metadata changed.
-    if previous == format!("sha256:{:x}", Sha256::digest(serde_json::to_vec(envelope)?)) {
+    if previous
+        == format!(
+            "sha256:{}",
+            hex::encode(Sha256::digest(serde_json::to_vec(envelope)?))
+        )
+    {
         return Ok(true);
     }
     let metadata: Option<String> = tx.query_row(
@@ -116,8 +124,8 @@ fn old_fingerprint_matches(
     original.source.locator = source.locator;
     Ok(previous
         == format!(
-            "sha256:{:x}",
-            Sha256::digest(serde_json::to_vec(&original)?)
+            "sha256:{}",
+            hex::encode(Sha256::digest(serde_json::to_vec(&original)?))
         ))
 }
 

@@ -49,7 +49,8 @@ fn required(value: &str, field: &str) -> Result<()> {
 }
 
 fn timestamp(value: &str, field: &str) -> Result<()> {
-    chrono::DateTime::parse_from_rfc3339(value)
+    value
+        .parse::<jiff::Timestamp>()
         .with_context(|| format!("invalid {field}: {value}"))?;
     Ok(())
 }
@@ -204,7 +205,7 @@ fn digest_key(namespace: &str, values: &[&str]) -> String {
         hasher.update((value.len() as u64).to_be_bytes());
         hasher.update(value.as_bytes());
     }
-    format!("v1:{namespace}:{:x}", hasher.finalize())
+    format!("v1:{namespace}:{}", hex::encode(hasher.finalize()))
 }
 
 fn evidence_key(run_key: &str, input: &AgentWorktreeEvidenceUpsert) -> String {
@@ -228,7 +229,8 @@ fn trace_relation_key(input: &AgentTraceRelationUpsert) -> String {
 
 fn outbox_key(input: &AgentProjectionWriteInput) -> Result<String> {
     let bytes = serde_json::to_vec(input).context("serialize projection input fingerprint")?;
-    Ok(format!("v1:projection_outbox:{:x}", Sha256::digest(bytes)))
+    let digest = hex::encode(Sha256::digest(bytes));
+    Ok(format!("v1:projection_outbox:{digest}"))
 }
 
 fn existing_run_event_outbox_key(event_key: &str) -> String {

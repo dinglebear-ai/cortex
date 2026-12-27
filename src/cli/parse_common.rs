@@ -15,7 +15,7 @@ use super::OutputArgs;
 /// '1h'` matches nothing and returns wrong results with no error (a silent
 /// failure).
 pub(crate) fn norm_time(raw: String) -> Result<String> {
-    cortex::app::parse_time_arg(&raw, chrono::Utc::now()).map_err(|e| anyhow!("{e}"))
+    cortex::app::parse_time_arg(&raw, jiff::Timestamp::now()).map_err(|e| anyhow!("{e}"))
 }
 
 pub(crate) struct FlagCursor<'a> {

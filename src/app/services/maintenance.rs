@@ -467,7 +467,7 @@ fn read_cgroup_memory_snapshot() -> CgroupMemorySnapshot {
 
 fn backup_path_for(db_path: &std::path::Path, output: Option<PathBuf>) -> anyhow::Result<PathBuf> {
     let allowed_root = db_path.parent().unwrap_or(std::path::Path::new("/data"));
-    let timestamp = Utc::now().format("%Y-%m-%d-%H%M%S");
+    let timestamp = Timestamp::now().strftime("%Y-%m-%d-%H%M%S");
     let raw_path = match output {
         Some(path) if path.extension().is_some() => path,
         Some(dir) => dir.join(format!("syslog-{timestamp}.db")),

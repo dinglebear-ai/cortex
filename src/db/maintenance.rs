@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
-use chrono::Utc;
+use jiff::{SignedDuration, Timestamp};
 use rusqlite::{OptionalExtension, params};
 
 use crate::config::StorageConfig;
@@ -16,12 +16,12 @@ pub const FORWARD_RECEIPT_REPLAY_HORIZON_DAYS: u32 = 7;
 /// longer exists. Agents keep unacknowledged records in their durable spool;
 /// after this horizon a retry is intentionally ingested as new evidence.
 pub fn purge_forward_receipts(pool: &DbPool, chunk_size: usize) -> Result<usize> {
-    let cutoff = Utc::now()
-        .checked_sub_signed(chrono::TimeDelta::days(i64::from(
-            FORWARD_RECEIPT_REPLAY_HORIZON_DAYS,
-        )))
-        .ok_or_else(|| anyhow::anyhow!("receipt replay horizon overflow"))?
-        .format("%Y-%m-%dT%H:%M:%SZ")
+    let cutoff = Timestamp::now()
+        .checked_sub(SignedDuration::from_hours(
+            24 * i64::from(FORWARD_RECEIPT_REPLAY_HORIZON_DAYS),
+        ))
+        .context("receipt replay horizon overflow")?
+        .strftime("%Y-%m-%dT%H:%M:%SZ")
         .to_string();
     let limit = chunk_size.max(1).min(i64::MAX as usize) as i64;
     let mut total = 0;
@@ -673,12 +673,10 @@ pub fn purge_old_logs(pool: &DbPool, retention_days: u32, fts_merge_pages: u32) 
         return Ok(0);
     }
 
-    let cutoff = Utc::now()
-        .checked_sub_signed(chrono::TimeDelta::days(retention_days as i64))
-        .ok_or_else(|| {
-            anyhow::anyhow!("date arithmetic overflow for retention_days={retention_days}")
-        })?
-        .format("%Y-%m-%dT%H:%M:%SZ")
+    let cutoff = Timestamp::now()
+        .checked_sub(SignedDuration::from_hours(24 * retention_days as i64))
+        .with_context(|| format!("date arithmetic overflow for retention_days={retention_days}"))?
+        .strftime("%Y-%m-%dT%H:%M:%SZ")
         .to_string();
 
     // Chunked DELETE: each iteration acquires a fresh connection from the pool
@@ -790,12 +788,10 @@ pub fn purge_old_heartbeats(
         return Ok(0);
     }
 
-    let cutoff = Utc::now()
-        .checked_sub_signed(chrono::TimeDelta::days(retention_days as i64))
-        .ok_or_else(|| {
-            anyhow::anyhow!("date arithmetic overflow for retention_days={retention_days}")
-        })?
-        .format("%Y-%m-%dT%H:%M:%SZ")
+    let cutoff = Timestamp::now()
+        .checked_sub(SignedDuration::from_hours(24 * retention_days as i64))
+        .with_context(|| format!("date arithmetic overflow for retention_days={retention_days}"))?
+        .strftime("%Y-%m-%dT%H:%M:%SZ")
         .to_string();
 
     let mut total_deleted = 0usize;
@@ -863,10 +859,10 @@ pub fn purge_by_tag_window(
         return Ok(0);
     }
 
-    let cutoff = Utc::now()
-        .checked_sub_signed(chrono::TimeDelta::days(max_days as i64))
-        .ok_or_else(|| anyhow::anyhow!("date arithmetic overflow for max_days={max_days}"))?
-        .format("%Y-%m-%dT%H:%M:%SZ")
+    let cutoff = Timestamp::now()
+        .checked_sub(SignedDuration::from_hours(24 * max_days as i64))
+        .map_err(|_| anyhow::anyhow!("date arithmetic overflow for max_days={max_days}"))?
+        .strftime("%Y-%m-%dT%H:%M:%SZ")
         .to_string();
 
     let mut total_deleted: usize = 0;
@@ -929,14 +925,13 @@ pub fn purge_old_llm_invocations(
     // as a real timestamp comparison — `"...:50Z"` can compare greater OR
     // less than `"...:50.850Z"` depending on the next byte (`Z` (0x5A) vs
     // `.` (0x2E)), misordering rows within the same second. Use
-    // `SecondsFormat::Millis` (matches `%f`'s 3-digit precision) so the
+    // `millisecond precision` (matches `%f`'s 3-digit precision) so the
     // comparison is safe.
-    let cutoff = Utc::now()
-        .checked_sub_signed(chrono::TimeDelta::days(retention_days as i64))
-        .ok_or_else(|| {
-            anyhow::anyhow!("date arithmetic overflow for retention_days={retention_days}")
-        })?
-        .to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+    let cutoff = Timestamp::now()
+        .checked_sub(SignedDuration::from_hours(24 * retention_days as i64))
+        .with_context(|| format!("date arithmetic overflow for retention_days={retention_days}"))?
+        .strftime("%Y-%m-%dT%H:%M:%S%.3fZ")
+        .to_string();
 
     let mut total_deleted: usize = 0;
     loop {
@@ -1051,7 +1046,7 @@ fn delete_oldest_logs_chunk(
     // "...:27Z" sorts AFTER "...:27.680Z" lexicographically (because 'Z'=0x5A >
     // '.'=0x2E), so a coarser format would silently protect the wrong rows.
     //
-    // Overflow handling: `err_floor_window_hours` is a u64 and `TimeDelta` is
+    // Overflow handling: `err_floor_window_hours` is a u64 and `SignedDuration` is
     // i64-hours-bounded. A pathological value would overflow the conversion or the
     // subtraction. The old code mapped that to `None`, which downstream collapsed
     // to `""` — and `received_at >= ""` is always true, so EVERY err+ row would be
@@ -1063,17 +1058,17 @@ fn delete_oldest_logs_chunk(
                 config.err_floor_window_hours
             )
         })?;
-        let delta = chrono::TimeDelta::try_hours(hours).ok_or_else(|| {
+        let delta = SignedDuration::try_from_hours(hours).ok_or_else(|| {
             anyhow::anyhow!(
                 "err_floor_window_hours ({hours}) overflows the supported time-delta range"
             )
         })?;
-        let start = Utc::now().checked_sub_signed(delta).ok_or_else(|| {
+        let start = Timestamp::now().checked_sub(delta).map_err(|_| {
             anyhow::anyhow!(
                 "err_floor_window_hours ({hours}) underflows the representable timestamp range"
             )
         })?;
-        Some(start.to_rfc3339_opts(chrono::SecondsFormat::Millis, true))
+        Some(crate::app::time::rfc3339_z(start))
     } else {
         None
     };

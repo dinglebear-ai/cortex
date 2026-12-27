@@ -1,15 +1,15 @@
-use chrono::{DateTime, Duration, SecondsFormat, TimeZone, Utc};
+use jiff::{SignedDuration, Timestamp, civil::DateTime, tz::Offset};
 
 use super::{ServiceError, ServiceResult};
 
 /// Format a UTC instant in the same `Z`-suffixed shape SQLite stores in
 /// `received_at` (and that OTLP ingest writes for `timestamp`), so
-/// lexicographic TEXT comparisons line up at boundary instants. Plain
-/// `to_rfc3339()` produces the `+00:00` form, which sorts strictly less than
+/// lexicographic TEXT comparisons line up at boundary instants. The
+/// `+00:00` form sorts strictly less than
 /// `Z` character-by-character and can silently drop equal-instant rows from
 /// boundary windows.
-pub(crate) fn rfc3339_z(dt: DateTime<Utc>) -> String {
-    dt.to_rfc3339_opts(SecondsFormat::Millis, true)
+pub(crate) fn rfc3339_z(dt: Timestamp) -> String {
+    format!("{dt:.3}")
 }
 
 /// Normalize a user-supplied time value to an RFC3339 string.
@@ -24,40 +24,37 @@ pub(crate) fn rfc3339_z(dt: DateTime<Utc>) -> String {
 /// calls it inside [`parse_required_timestamp`], so MCP and REST callers get the
 /// same relative-time support the CLI has (an RFC3339 input passes through
 /// unchanged — normalization is idempotent).
-pub fn parse_time_arg(input: &str, now: DateTime<Utc>) -> ServiceResult<String> {
+pub fn parse_time_arg(input: &str, now: Timestamp) -> ServiceResult<String> {
     let s = input.trim();
     if s.is_empty() {
         return Err(ServiceError::InvalidInput("empty time value".into()));
     }
-    match s.to_ascii_lowercase().as_str() {
-        "now" => return Ok(now.to_rfc3339()),
-        "today" => return Ok(start_of_day(now, 0).to_rfc3339()),
-        "yesterday" => return Ok(start_of_day(now, 1).to_rfc3339()),
-        _ => {}
-    }
-    if let Some(dt) = parse_relative(s, now)? {
-        return Ok(dt.to_rfc3339());
-    }
-    if let Ok(dt) = DateTime::parse_from_rfc3339(s) {
-        return Ok(dt.with_timezone(&Utc).to_rfc3339());
-    }
-    if let Ok(d) = chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d") {
-        return Ok(Utc
-            .from_utc_datetime(&d.and_hms_opt(0, 0, 0).unwrap())
-            .to_rfc3339());
-    }
-    if let Ok(ndt) = chrono::NaiveDateTime::parse_from_str(s, "%Y-%m-%d %H:%M") {
-        return Ok(Utc.from_utc_datetime(&ndt).to_rfc3339());
-    }
-    Err(ServiceError::InvalidInput(format!(
-        "unrecognized time value '{s}'; use e.g. 1h, 30m, 2d, yesterday, 2026-06-01, or an RFC3339 timestamp"
-    )))
+    let dt = match s.to_ascii_lowercase().as_str() {
+        "now" => now,
+        "today" => start_of_day(now, 0),
+        "yesterday" => start_of_day(now, 1),
+        _ => {
+            if let Some(dt) = parse_relative(s, now)? {
+                dt
+            } else if let Ok(dt) = s.parse::<Timestamp>() {
+                dt
+            } else {
+                DateTime::strptime("%Y-%m-%d", s)
+                    .or_else(|_| DateTime::strptime("%Y-%m-%d %H:%M", s))
+                    .and_then(|dt| Offset::UTC.to_timestamp(dt))
+                    .map_err(|_| ServiceError::InvalidInput(format!(
+                        "unrecognized time value '{s}'; use e.g. 1h, 30m, 2d, yesterday, 2026-06-01, or an RFC3339 timestamp"
+                    )))?
+            }
+        }
+    };
+    Ok(dt.display_with_offset(Offset::UTC).to_string())
 }
 
 /// Parse a relative duration (`<int><unit>`). Returns `Ok(None)` when `s` is not
 /// a relative form so the caller can try absolute parsing; errors when the
 /// numeric prefix parses but the unit is unknown or the value is negative.
-fn parse_relative(s: &str, now: DateTime<Utc>) -> ServiceResult<Option<DateTime<Utc>>> {
+fn parse_relative(s: &str, now: Timestamp) -> ServiceResult<Option<Timestamp>> {
     // `s` is non-empty (the caller guards empty input). Split on the final
     // *character* boundary, not the final byte, so a multibyte trailing char
     // (e.g. `5€`, `2д`) is rejected cleanly instead of panicking in `split_at`.
@@ -71,10 +68,10 @@ fn parse_relative(s: &str, now: DateTime<Utc>) -> ServiceResult<Option<DateTime<
             ));
         }
         let dur = match unit_char {
-            's' => Duration::try_seconds(n),
-            'm' => Duration::try_minutes(n),
-            'h' => Duration::try_hours(n),
-            'd' => Duration::try_days(n),
+            's' => Some(SignedDuration::from_secs(n)),
+            'm' => SignedDuration::try_from_mins(n),
+            'h' => SignedDuration::try_from_hours(n),
+            'd' => n.checked_mul(24).and_then(SignedDuration::try_from_hours),
             _ => {
                 return Err(ServiceError::InvalidInput(format!(
                     "unknown time unit '{unit_char}'; use s, m, h, or d (e.g. 90s, 2d)"
@@ -83,18 +80,19 @@ fn parse_relative(s: &str, now: DateTime<Utc>) -> ServiceResult<Option<DateTime<
         };
         let out_of_range = || ServiceError::InvalidInput("relative time is out of range".into());
         let dur = dur.ok_or_else(out_of_range)?;
-        return now
-            .checked_sub_signed(dur)
-            .map(Some)
-            .ok_or_else(out_of_range);
+        return now.checked_sub(dur).map(Some).map_err(|_| out_of_range());
     }
     Ok(None)
 }
 
 /// Midnight UTC, `days_ago` days before `now`.
-fn start_of_day(now: DateTime<Utc>, days_ago: i64) -> DateTime<Utc> {
-    let d = (now - Duration::days(days_ago)).date_naive();
-    Utc.from_utc_datetime(&d.and_hms_opt(0, 0, 0).unwrap())
+fn start_of_day(now: Timestamp, days_ago: i64) -> Timestamp {
+    let date = Offset::UTC
+        .to_datetime(now - SignedDuration::from_hours(24 * days_ago))
+        .date();
+    Offset::UTC
+        .to_timestamp(date.at(0, 0, 0, 0))
+        .expect("UTC midnight")
 }
 
 pub fn parse_optional_timestamp(
@@ -105,22 +103,18 @@ pub fn parse_optional_timestamp(
         .transpose()
 }
 
-pub(super) fn parse_required_timestamp(
-    raw: &str,
-    field_name: &str,
-) -> ServiceResult<DateTime<Utc>> {
+pub(super) fn parse_required_timestamp(raw: &str, field_name: &str) -> ServiceResult<Timestamp> {
     // Normalize relative/keyword/date forms (`1h`, `30m`, `yesterday`,
     // `2026-06-01`) to RFC3339 first so MCP/REST callers get the same support
     // the CLI already has; an RFC3339 input is passed through unchanged.
-    let normalized = parse_time_arg(raw, Utc::now())
+    let normalized = parse_time_arg(raw, Timestamp::now())
         .map_err(|e| ServiceError::InvalidInput(format!("Invalid {field_name} '{raw}': {e}")))?;
-    DateTime::parse_from_rfc3339(&normalized)
+    normalized.parse()
         .map_err(|e| {
             ServiceError::InvalidInput(format!(
                 "Invalid {field_name} '{normalized}': {e}. Expected ISO 8601 / RFC3339 format, e.g. '2025-01-15T00:00:00Z'",
             ))
         })
-        .map(|dt| dt.with_timezone(&Utc))
 }
 
 #[cfg(test)]

@@ -1,7 +1,6 @@
 use anyhow::Result;
 use bollard::container::LogOutput;
 use bollard::models::{EventActor, EventMessage};
-use chrono::TimeZone;
 
 use crate::db;
 use crate::enrich::{SourceKind, stamp_source_kind};
@@ -139,11 +138,11 @@ pub(super) fn docker_event_to_entry(
 
 fn split_docker_timestamp(raw: &str) -> (String, String) {
     match raw.split_once(' ') {
-        Some((ts, rest)) if chrono::DateTime::parse_from_rfc3339(ts).is_ok() => {
+        Some((ts, rest)) if ts.parse::<jiff::Timestamp>().is_ok() => {
             (ts.to_string(), rest.to_string())
         }
         _ => (
-            chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
+            crate::app::time::rfc3339_z(jiff::Timestamp::now()),
             raw.to_string(),
         ),
     }
@@ -174,20 +173,18 @@ fn container_meta_from_event_actor(container_id: &str, actor: &EventActor) -> Co
 
 pub(crate) fn docker_event_timestamp(event: &EventMessage) -> String {
     if let Some(time_nano) = event.time_nano {
-        let secs = time_nano.div_euclid(1_000_000_000);
-        let nanos = time_nano.rem_euclid(1_000_000_000) as u32;
-        if let Some(timestamp) = chrono::Utc.timestamp_opt(secs, nanos).single() {
-            return timestamp.to_rfc3339_opts(chrono::SecondsFormat::Nanos, true);
-        }
+        let timestamp = jiff::Timestamp::from_nanosecond(i128::from(time_nano))
+            .expect("i64 nanoseconds are in range");
+        return format!("{timestamp:.9}");
     }
 
     if let Some(secs) = event.time
-        && let Some(timestamp) = chrono::Utc.timestamp_opt(secs, 0).single()
+        && let Ok(timestamp) = jiff::Timestamp::from_second(secs)
     {
-        return timestamp.to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+        return timestamp.to_string();
     }
 
-    chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
+    crate::app::time::rfc3339_z(jiff::Timestamp::now())
 }
 
 pub(crate) fn docker_event_severity(action: &str, actor: &EventActor) -> Option<&'static str> {

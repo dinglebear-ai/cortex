@@ -287,9 +287,9 @@ fn test_parse_syslog_timestamp_is_rfc3339() {
         p1.timestamp
     );
     // Must parse as a valid datetime
-    assert!(chrono::DateTime::parse_from_rfc3339(&p1.timestamp).is_ok());
+    assert!(p1.timestamp.parse::<jiff::Timestamp>().is_ok());
 
-    // Message with no timestamp (syslog_loose fallback → Utc::now())
+    // Message with no timestamp (syslog_loose fallback → Timestamp::now())
     let raw_no_ts = "just a plain line";
     let p2 = parse_syslog(raw_no_ts, "192.168.1.1:514".to_string());
     assert!(
@@ -297,7 +297,7 @@ fn test_parse_syslog_timestamp_is_rfc3339() {
         "fallback timestamp not RFC 3339: {}",
         p2.timestamp
     );
-    assert!(chrono::DateTime::parse_from_rfc3339(&p2.timestamp).is_ok());
+    assert!(p2.timestamp.parse::<jiff::Timestamp>().is_ok());
 }
 
 /// RFC 3164 message with severity=emerg (PRI=0 → facility=kern, severity=emerg).

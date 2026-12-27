@@ -160,7 +160,7 @@ fn dynamic_cached(kind: &str, column: &str) -> Vec<String> {
 /// so the format! is not an injection vector. Capped at DYNAMIC_CANDIDATE_CAP.
 fn query_distinct(column: &str) -> Result<Vec<String>> {
     let db = db_path();
-    let conn = rusqlite::Connection::open_with_flags(
+    let mut conn = rusqlite::Connection::open_with_flags(
         &db,
         rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
     )?;

@@ -317,5 +317,5 @@ fn append_status_error(status: &mut FileTailStatus, error: String) {
 }
 
 pub(super) fn now_iso() -> String {
-    chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
+    crate::app::time::rfc3339_z(jiff::Timestamp::now())
 }

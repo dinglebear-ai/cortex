@@ -162,7 +162,7 @@ pub(crate) fn normalize_template(msg: &str) -> String {
 pub(crate) fn signature_hash(template: &str) -> String {
     let mut hasher = Sha256::new();
     hasher.update(template.as_bytes());
-    format!("{:x}", hasher.finalize())
+    hex::encode(hasher.finalize())
 }
 
 // ---------------------------------------------------------------------------

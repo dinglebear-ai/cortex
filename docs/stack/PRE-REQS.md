@@ -12,7 +12,7 @@ The checked-in manifests define the supported toolchain. Use [RUST.md](../RUST.m
 
 | Tool | Requirement |
 | --- | --- |
-| Rust / Cargo | Rust 1.97.1, edition 2024; `rust-toolchain.toml` selects rustfmt and Clippy |
+| Rust / Cargo | Rust 1.99.1, edition 2024; `rust-toolchain.toml` selects rustfmt and Clippy |
 | Platform compiler tools | Required to build bundled native dependencies; use the host's configured C toolchain/linker |
 | just | Runs the checked-in `Justfile` recipes |
 | cargo-nextest | Hermetic Rust tests; doctests run separately |

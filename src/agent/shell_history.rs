@@ -319,7 +319,8 @@ fn scan_zsh(
             hostname: hostname.to_string(),
             timestamp: parsed
                 .started_at
-                .to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
+                .strftime("%Y-%m-%dT%H:%M:%S%.3fZ")
+                .to_string(),
             duration_ms: Some(parsed.duration_secs * 1000),
             command: scrub_command(&parsed.command),
             cwd: None,
@@ -376,14 +377,14 @@ fn scan_atuin(
         last_id = id.clone();
         let secs = timestamp_ns.div_euclid(1_000_000_000);
         let nanos = timestamp_ns.rem_euclid(1_000_000_000) as u32;
-        let Some(started_at) = chrono::DateTime::<chrono::Utc>::from_timestamp(secs, nanos) else {
+        let Some(started_at) = jiff::Timestamp::new(secs, nanos as i32).ok() else {
             continue;
         };
         records.push(ShellHistoryRecord {
             idempotency_key: Some(source_record_key("atuin", &id)),
             source: "atuin".to_string(),
             hostname: hostname.to_string(),
-            timestamp: started_at.to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
+            timestamp: crate::app::time::rfc3339_z(started_at),
             duration_ms: if duration_ns >= 0 {
                 Some((duration_ns / 1_000_000) as u64)
             } else {

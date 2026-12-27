@@ -4,15 +4,13 @@ use super::{
 };
 use crate::config::AgentObservatoryConfig;
 use crate::db::agent_observatory::RunStatus;
-use chrono::{DateTime, TimeDelta, Utc};
+use jiff::{SignedDuration, Timestamp};
 
-fn ts(value: &str) -> DateTime<Utc> {
-    DateTime::parse_from_rfc3339(value)
-        .unwrap()
-        .with_timezone(&Utc)
+fn ts(value: &str) -> Timestamp {
+    value.parse::<jiff::Timestamp>().unwrap()
 }
 
-fn now() -> DateTime<Utc> {
+fn now() -> Timestamp {
     ts("2026-08-02T16:00:00Z")
 }
 
@@ -26,8 +24,8 @@ fn windows() -> LifecycleWindows {
 
 fn evidence_with_activity(age_secs: i64) -> LifecycleEvidence {
     LifecycleEvidence {
-        started_at: now() - TimeDelta::hours(1),
-        latest_activity_at: Some(now() - TimeDelta::seconds(age_secs)),
+        started_at: now() - SignedDuration::from_hours(1),
+        latest_activity_at: Some(now() - SignedDuration::from_secs(age_secs)),
         ..LifecycleEvidence::default()
     }
 }
@@ -40,11 +38,11 @@ fn assert_decision(decision: &LifecycleDecision, status: RunStatus, reason: Life
 
 #[test]
 fn explicit_failure_has_highest_precedence() {
-    let failure_at = now() - TimeDelta::seconds(5);
+    let failure_at = now() - SignedDuration::from_secs(5);
     let evidence = LifecycleEvidence {
-        started_at: now() - TimeDelta::hours(1),
+        started_at: now() - SignedDuration::from_hours(1),
         explicit_failure_at: Some(failure_at),
-        explicit_success_at: Some(now() - TimeDelta::seconds(1)),
+        explicit_success_at: Some(now() - SignedDuration::from_secs(1)),
         open_wait: Some(OpenWaitEvidence {
             kind: WaitKind::Permission,
             observed_at: now(),
@@ -64,9 +62,9 @@ fn explicit_failure_has_highest_precedence() {
 
 #[test]
 fn explicit_success_precedes_waiting_and_activity() {
-    let success_at = now() - TimeDelta::seconds(4);
+    let success_at = now() - SignedDuration::from_secs(4);
     let evidence = LifecycleEvidence {
-        started_at: now() - TimeDelta::hours(1),
+        started_at: now() - SignedDuration::from_hours(1),
         explicit_success_at: Some(success_at),
         open_wait: Some(OpenWaitEvidence {
             kind: WaitKind::Tool,
@@ -91,9 +89,9 @@ fn open_wait_distinguishes_permission_and_tool_reasons() {
         (WaitKind::Permission, LifecycleReason::PermissionWait),
         (WaitKind::Tool, LifecycleReason::ToolWait),
     ] {
-        let wait_at = now() - TimeDelta::seconds(3);
+        let wait_at = now() - SignedDuration::from_secs(3);
         let evidence = LifecycleEvidence {
-            started_at: now() - TimeDelta::minutes(1),
+            started_at: now() - SignedDuration::from_mins(1),
             open_wait: Some(OpenWaitEvidence {
                 kind,
                 observed_at: wait_at,
@@ -109,7 +107,7 @@ fn open_wait_distinguishes_permission_and_tool_reasons() {
 
 #[test]
 fn missing_substantive_activity_is_starting_not_terminal() {
-    let started_at = now() - TimeDelta::seconds(10);
+    let started_at = now() - SignedDuration::from_secs(10);
     let evidence = LifecycleEvidence {
         started_at,
         process_live: None,
@@ -187,7 +185,7 @@ fn live_or_unobserved_process_evidence_never_forces_abandoned() {
 
 #[test]
 fn unchanged_materialized_state_preserves_observed_at_and_skips_write() {
-    let previous_at = now() - TimeDelta::minutes(3);
+    let previous_at = now() - SignedDuration::from_mins(3);
     let previous = LifecycleState {
         status: RunStatus::Idle,
         reason: LifecycleReason::IdleTimeout,
@@ -205,7 +203,7 @@ fn status_transition_uses_current_time_for_timeout_observation() {
     let previous = LifecycleState {
         status: RunStatus::Active,
         reason: LifecycleReason::RecentActivity,
-        observed_at: now() - TimeDelta::minutes(5),
+        observed_at: now() - SignedDuration::from_mins(5),
     };
     let evidence = evidence_with_activity(120);
 
@@ -218,7 +216,7 @@ fn status_transition_uses_current_time_for_timeout_observation() {
 fn future_activity_is_clamped_to_zero_age() {
     let evidence = LifecycleEvidence {
         started_at: now(),
-        latest_activity_at: Some(now() + TimeDelta::seconds(5)),
+        latest_activity_at: Some(now() + SignedDuration::from_secs(5)),
         ..LifecycleEvidence::default()
     };
     assert_decision(

@@ -18,9 +18,7 @@ fn test_pool() -> (DbPool, TempDir) {
 
 /// Insert a log row with the current timestamp (so it falls in the 1-hour window).
 fn insert_log(conn: &rusqlite::Connection, message: &str, severity: &str, hostname: &str) -> i64 {
-    let now = chrono::Utc::now()
-        .format("%Y-%m-%dT%H:%M:%S%.3fZ")
-        .to_string();
+    let now = crate::app::time::rfc3339_z(jiff::Timestamp::now());
     conn.execute(
         "INSERT INTO logs (timestamp, hostname, severity, message, raw, received_at)
          VALUES (?4, ?1, ?2, ?3, ?3, ?4)",

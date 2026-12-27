@@ -94,7 +94,7 @@ fn relation_key(run_key: &str, commit_sha: &str, kind: &str, source: &str) -> St
     for value in [run_key, commit_sha, kind, source] {
         hash_component(&mut hasher, value);
     }
-    format!("v1:run_commit:{:x}", hasher.finalize())
+    format!("v1:run_commit:{}", hex::encode(hasher.finalize()))
 }
 
 fn validate(input: &AgentRunCommitUpsert) -> Result<()> {
@@ -110,7 +110,9 @@ fn validate(input: &AgentRunCommitUpsert) -> Result<()> {
     if !input.confidence.is_finite() || !(0.0..=1.0).contains(&input.confidence) {
         bail!("commit confidence must be between 0 and 1");
     }
-    chrono::DateTime::parse_from_rfc3339(&input.observed_at)
+    input
+        .observed_at
+        .parse::<jiff::Timestamp>()
         .with_context(|| format!("invalid commit observed_at: {}", input.observed_at))?;
     let metadata: Value = serde_json::from_str(&input.metadata_json)
         .context("commit attribution metadata_json must be valid JSON")?;
@@ -251,7 +253,8 @@ pub fn commit_attribution_evidence(
     if worktree_id <= 0 {
         bail!("worktree_id must be positive");
     }
-    chrono::DateTime::parse_from_rfc3339(observed_at)
+    observed_at
+        .parse::<jiff::Timestamp>()
         .with_context(|| format!("invalid attribution observed_at: {observed_at}"))?;
     let connection = pool.get().context("acquire database connection")?;
     let mut statement = connection.prepare(

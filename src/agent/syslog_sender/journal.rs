@@ -17,7 +17,7 @@ struct Entry {
     #[serde(default)]
     source_key_format: SourceKeyFormat,
     sequence: u64,
-    at: chrono::DateTime<Utc>,
+    at: jiff::Timestamp,
     records: Vec<(String, String)>,
 }
 fn path(snapshot: &Path) -> PathBuf {
@@ -124,7 +124,7 @@ pub(super) fn append_with_sync(
             .journal_sequence
             .checked_add(1)
             .ok_or_else(|| anyhow!("enqueue journal sequence exhausted"))?,
-        at: Utc::now(),
+        at: Timestamp::now(),
         records: records
             .into_iter()
             .map(|(source, line)| {

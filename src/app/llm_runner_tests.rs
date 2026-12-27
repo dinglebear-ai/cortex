@@ -700,7 +700,9 @@ async fn audit_write_does_not_race_a_concurrent_write_locked_writer() {
 
     fn test_log_entry(n: usize) -> crate::db::LogBatchEntry {
         crate::db::LogBatchEntry {
-            timestamp: chrono::Utc::now().to_rfc3339(),
+            timestamp: jiff::Timestamp::now()
+                .display_with_offset(jiff::tz::Offset::UTC)
+                .to_string(),
             hostname: "llm-runner-lock-test".to_string(),
             facility: None,
             severity: "info".to_string(),

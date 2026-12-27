@@ -418,12 +418,13 @@ mod notifications_db_tests {
     fn backoff_delays_are_increasing() {
         // Verify the specific backoff schedule: 1s, 5s, 30s, 5min, 30min cap.
         let expected_secs: &[u64] = &[1, 5, 30, 300, 1800, 1800, 1800, 1800];
-        let now = chrono::Utc::now();
+        let now = jiff::Timestamp::now();
         for (i, &expected) in expected_secs.iter().enumerate() {
             let s = backoff_next_attempt_at(AttemptCount::from_stored(i as i64));
-            let parsed = chrono::DateTime::parse_from_rfc3339(&s)
+            let parsed = s
+                .parse::<jiff::Timestamp>()
                 .unwrap_or_else(|_| panic!("attempt {i}: invalid ISO8601: {s}"));
-            let actual_delay = (parsed.with_timezone(&chrono::Utc) - now).num_seconds();
+            let actual_delay = (parsed - now).as_secs();
             // Allow ±2s tolerance for test execution time.
             assert!(
                 (actual_delay - expected as i64).abs() <= 2,

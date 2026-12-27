@@ -131,7 +131,7 @@ fn sha256_12(value: &str) -> String {
     let mut hasher = Sha256::new();
     hasher.update(value.as_bytes());
     let digest = hasher.finalize();
-    format!("{digest:x}")[..12].to_string()
+    hex::encode(digest)[..12].to_string()
 }
 
 fn truncate_diagnostic_field(value: &str) -> String {

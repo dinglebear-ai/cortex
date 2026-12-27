@@ -1,4 +1,4 @@
-use chrono::Utc;
+use jiff::Timestamp;
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -25,7 +25,9 @@ fn parse_status(body: &str, out: &mut CollectorOutput) {
         out.warn("status", "tailscale status JSON was invalid");
         return;
     };
-    let now = Utc::now().to_rfc3339();
+    let now = Timestamp::now()
+        .display_with_offset(jiff::tz::Offset::UTC)
+        .to_string();
     let self_node = value.get("Self");
     if let Some(hostname) = self_node
         .and_then(|node| node.get("HostName"))

@@ -132,7 +132,7 @@ impl CortexService {
         let total_hosts = total_hosts_count(&all_hostnames, log_hosts, heartbeat_hosts);
         Ok(HomelabMapResponse {
             schema: MAP_SCHEMA.to_string(),
-            generated_at: rfc3339_z(Utc::now()),
+            generated_at: rfc3339_z(Timestamp::now()),
             cache_status: cache_status.status.clone(),
             freshness: sections
                 .includes("freshness")
@@ -183,7 +183,7 @@ impl CortexService {
         let graph_answer = self.homelab_map_graph_answer(&req).await?;
         Ok(HomelabMapResponse {
             schema: MAP_SCHEMA.to_string(),
-            generated_at: rfc3339_z(Utc::now()),
+            generated_at: rfc3339_z(Timestamp::now()),
             cache_status: cache_status.status,
             freshness: None,
             summary: HomelabMapSummary {

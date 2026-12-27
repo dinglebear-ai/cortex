@@ -1434,9 +1434,10 @@ fn silent_hosts_merges_case_variants_before_cutoff() {
     }
     drop(conn);
 
-    let now_unix = chrono::DateTime::parse_from_rfc3339("2026-06-19T21:00:00Z")
+    let now_unix = "2026-06-19T21:00:00Z"
+        .parse::<jiff::Timestamp>()
         .unwrap()
-        .timestamp();
+        .as_second();
     let silent = silent_hosts(&pool, "2026-06-15T00:00:00.000Z", now_unix).unwrap();
     let names: Vec<String> = silent.iter().map(|h| h.hostname.clone()).collect();
 

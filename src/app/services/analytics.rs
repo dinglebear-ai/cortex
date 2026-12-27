@@ -68,9 +68,12 @@ impl CortexService {
         // mcp/tools.rs, cli/dispatch_surface.rs) now pass `from`/`to` through
         // verbatim, so this is the single source of truth.
         let from_raw = match (req.since, req.until.is_some()) {
-            (None, false) => chrono::Utc::now()
-                .checked_sub_signed(chrono::Duration::days(bucket.default_lookback_days()))
-                .map(|dt| dt.to_rfc3339()),
+            (None, false) => jiff::Timestamp::now()
+                .checked_sub(jiff::SignedDuration::from_hours(
+                    24 * bucket.default_lookback_days(),
+                ))
+                .ok()
+                .map(|dt| dt.display_with_offset(jiff::tz::Offset::UTC).to_string()),
             (other, _) => other,
         };
         let from = parse_optional_timestamp(from_raw.as_deref(), "since")?;
@@ -126,8 +129,8 @@ impl CortexService {
         let from = match req.since.as_deref() {
             Some(since) => Some(rfc3339_z(parse_required_timestamp(since, "since")?)),
             None => {
-                let anchor = until_dt.unwrap_or_else(chrono::Utc::now);
-                Some(rfc3339_z(anchor - chrono::Duration::hours(24)))
+                let anchor = until_dt.unwrap_or_else(jiff::Timestamp::now);
+                Some(rfc3339_z(anchor - jiff::SignedDuration::from_hours(24)))
             }
         };
         let severity_in = match req.severity_min.as_deref() {
@@ -275,11 +278,11 @@ impl CortexService {
     }
 
     pub async fn ingest_rate(&self, req: IngestRateRequest) -> ServiceResult<IngestRateResponse> {
-        let now_dt = Utc::now();
+        let now_dt = Timestamp::now();
         let now = rfc3339_z(now_dt);
-        let cut_1m = rfc3339_z(now_dt - chrono::Duration::seconds(60));
-        let cut_5m = rfc3339_z(now_dt - chrono::Duration::seconds(300));
-        let cut_15m = rfc3339_z(now_dt - chrono::Duration::seconds(900));
+        let cut_1m = rfc3339_z(now_dt - jiff::SignedDuration::from_secs(60));
+        let cut_5m = rfc3339_z(now_dt - jiff::SignedDuration::from_secs(300));
+        let cut_15m = rfc3339_z(now_dt - jiff::SignedDuration::from_secs(900));
         let want_by_host = req.by_host.unwrap_or(false);
 
         let storage = self.storage.clone();
@@ -314,11 +317,11 @@ impl CortexService {
     pub async fn ingest_source_kind_health(
         &self,
     ) -> ServiceResult<Vec<db::IngestSourceKindHealth>> {
-        let now_dt = Utc::now();
+        let now_dt = Timestamp::now();
         let now = rfc3339_z(now_dt);
-        let cut_15m = rfc3339_z(now_dt - chrono::Duration::minutes(15));
-        let cut_1h = rfc3339_z(now_dt - chrono::Duration::hours(1));
-        let cut_24h = rfc3339_z(now_dt - chrono::Duration::hours(24));
+        let cut_15m = rfc3339_z(now_dt - jiff::SignedDuration::from_mins(15));
+        let cut_1h = rfc3339_z(now_dt - jiff::SignedDuration::from_hours(1));
+        let cut_24h = rfc3339_z(now_dt - jiff::SignedDuration::from_hours(24));
 
         self.run_db("ingest_source_kind_health", move |pool| {
             db::ingest_source_kind_health(pool, &now, &cut_15m, &cut_1h, &cut_24h)
@@ -331,11 +334,11 @@ impl CortexService {
         req: SilentHostsRequest,
     ) -> ServiceResult<SilentHostsResponse> {
         let silent_minutes = req.silent_minutes.unwrap_or(30).min(60 * 24 * 7);
-        let now_dt = Utc::now();
+        let now_dt = Timestamp::now();
         let now = rfc3339_z(now_dt);
-        let cutoff_dt = now_dt - chrono::Duration::minutes(i64::from(silent_minutes));
+        let cutoff_dt = now_dt - jiff::SignedDuration::from_mins(i64::from(silent_minutes));
         let cutoff = rfc3339_z(cutoff_dt);
-        let now_unix = now_dt.timestamp();
+        let now_unix = now_dt.as_second();
         let cutoff_q = cutoff.clone();
         let hosts = self
             .run_db("silent_hosts", move |pool| {
@@ -355,7 +358,7 @@ impl CortexService {
         // emit the canonical Z-form regardless of input shape.
         let since_str = match req.since {
             Some(s) => rfc3339_z(parse_required_timestamp(&s, "since")?),
-            None => rfc3339_z(Utc::now() - chrono::Duration::hours(24)),
+            None => rfc3339_z(Timestamp::now() - jiff::SignedDuration::from_hours(24)),
         };
         let q = since_str.clone();
         let limit = req.limit.map(|limit| limit.clamp(1, 100));
@@ -371,13 +374,14 @@ impl CortexService {
     pub async fn anomalies(&self, req: AnomaliesRequest) -> ServiceResult<AnomaliesResponse> {
         let recent_minutes = req.recent_minutes.unwrap_or(15).clamp(1, 60 * 24);
         let baseline_minutes = req.baseline_minutes.unwrap_or(360).clamp(1, 60 * 24 * 7);
-        let now_dt = chrono::Utc::now();
+        let now_dt = jiff::Timestamp::now();
         let recent_to = rfc3339_z(now_dt);
-        let recent_from_dt = now_dt - chrono::Duration::minutes(i64::from(recent_minutes));
+        let recent_from_dt = now_dt - jiff::SignedDuration::from_mins(i64::from(recent_minutes));
         let recent_from = rfc3339_z(recent_from_dt);
         let baseline_to = recent_from.clone();
-        let baseline_from =
-            rfc3339_z(recent_from_dt - chrono::Duration::minutes(i64::from(baseline_minutes)));
+        let baseline_from = rfc3339_z(
+            recent_from_dt - jiff::SignedDuration::from_mins(i64::from(baseline_minutes)),
+        );
 
         let rf = recent_from.clone();
         let rt = recent_to.clone();
@@ -407,10 +411,10 @@ impl CortexService {
             req.b_to.as_ref(),
         ];
         let (a_from_ts, a_to_ts, b_from_ts, b_to_ts) = if supplied.iter().all(|v| v.is_none()) {
-            let b_to = chrono::Utc::now();
-            let b_from = b_to - chrono::Duration::hours(1);
+            let b_to = jiff::Timestamp::now();
+            let b_from = b_to - jiff::SignedDuration::from_hours(1);
             let a_to = b_from;
-            let a_from = a_to - chrono::Duration::hours(1);
+            let a_from = a_to - jiff::SignedDuration::from_hours(1);
             (a_from, a_to, b_from, b_to)
         } else if supplied.iter().all(|v| v.is_some()) {
             (
@@ -437,7 +441,7 @@ impl CortexService {
                     "{label}_to must not be earlier than {label}_from"
                 )));
             }
-            if to - from > chrono::Duration::days(MAX_COMPARE_RANGE_DAYS) {
+            if to - from > jiff::SignedDuration::from_hours(24 * MAX_COMPARE_RANGE_DAYS) {
                 return Err(crate::app::ServiceError::InvalidInput(format!(
                     "range {label} is wider than {MAX_COMPARE_RANGE_DAYS} days; \
                      narrow the window"

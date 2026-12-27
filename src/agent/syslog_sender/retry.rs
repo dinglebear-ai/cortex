@@ -1,9 +1,9 @@
 //! Retry classification, backoff, and sender identity helpers.
 
 use super::*;
-#[cfg(test)]
-use chrono::{SecondsFormat, Utc};
 use getrandom::fill as random_fill;
+#[cfg(test)]
+use jiff::Timestamp;
 use sha2::{Digest, Sha256};
 use tokio::time::sleep;
 
@@ -66,7 +66,7 @@ pub(super) fn stable_source_key(source_key: &str) -> String {
 }
 #[cfg(test)]
 pub(super) fn now() -> String {
-    Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true)
+    crate::app::time::rfc3339_z(Timestamp::now())
 }
 pub(super) fn random_source_instance() -> String {
     let mut bytes = [0; 16];

@@ -1,4 +1,4 @@
-use chrono::Utc;
+use jiff::Timestamp;
 use serde_json::{Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use std::net::IpAddr;
@@ -374,6 +374,8 @@ fn provenance(url: &str, path: &str) -> Provenance {
     Provenance::new(
         format!("{}{}", url.trim_end_matches('/'), path),
         "source_inventory",
-        Utc::now().to_rfc3339(),
+        Timestamp::now()
+            .display_with_offset(jiff::tz::Offset::UTC)
+            .to_string(),
     )
 }

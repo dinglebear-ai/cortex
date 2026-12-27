@@ -190,7 +190,7 @@ async fn run_host_once(
     ingest: IngestTx,
     observability: Arc<RuntimeObservability>,
 ) -> Result<()> {
-    let event_since_unix = chrono::Utc::now().timestamp().saturating_sub(60);
+    let event_since_unix = jiff::Timestamp::now().as_second().saturating_sub(60);
     let client = DockerHostClient::connect(&host.base_url)?;
     let containers = client.list_containers().await?;
     tracing::info!(
@@ -462,9 +462,9 @@ async fn follow_container_logs_once(
                 .map_err(|e| anyhow::anyhow!("checkpoint load task join error: {e}"))?
         })
         .await??
-        .and_then(|ts| chrono::DateTime::parse_from_rfc3339(&ts).ok())
+        .and_then(|ts| ts.parse::<jiff::Timestamp>().ok())
     };
-    let since_unix = docker_log_since_unix(checkpoint.as_ref(), chrono::Utc::now().timestamp());
+    let since_unix = docker_log_since_unix(checkpoint.as_ref(), jiff::Timestamp::now().as_second());
     let mut logs = docker.logs(
         container_id,
         Some(DockerHostClient::logs_options(since_unix)),
@@ -501,14 +501,12 @@ async fn follow_container_logs_once(
 
 fn entry_is_at_or_before_checkpoint(
     entry: &crate::db::LogBatchEntry,
-    checkpoint: &chrono::DateTime<chrono::FixedOffset>,
+    checkpoint: &jiff::Timestamp,
 ) -> bool {
     entry
         .docker_checkpoint
         .as_ref()
-        .and_then(|docker_checkpoint| {
-            chrono::DateTime::parse_from_rfc3339(&docker_checkpoint.timestamp).ok()
-        })
+        .and_then(|docker_checkpoint| docker_checkpoint.timestamp.parse::<jiff::Timestamp>().ok())
         .is_some_and(|entry_ts| entry_ts <= *checkpoint)
 }
 
@@ -527,12 +525,9 @@ fn container_name_is_excluded(excluded_containers: &[String], container_name: &s
         .any(|excluded| excluded.eq_ignore_ascii_case(container_name))
 }
 
-fn docker_log_since_unix(
-    checkpoint: Option<&chrono::DateTime<chrono::FixedOffset>>,
-    now_unix: i64,
-) -> i64 {
+fn docker_log_since_unix(checkpoint: Option<&jiff::Timestamp>, now_unix: i64) -> i64 {
     checkpoint
-        .map(|dt| dt.timestamp())
+        .map(|dt| dt.as_second())
         .unwrap_or_else(|| now_unix.saturating_sub(60))
 }
 

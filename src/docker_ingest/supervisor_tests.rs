@@ -49,8 +49,9 @@ fn docker_entry(timestamp: &str) -> LogBatchEntry {
 
 #[test]
 fn checkpoint_filter_skips_only_entries_at_or_before_precise_checkpoint() {
-    let checkpoint =
-        chrono::DateTime::parse_from_rfc3339("2026-05-05T01:02:03.500000000Z").unwrap();
+    let checkpoint = "2026-05-05T01:02:03.500000000Z"
+        .parse::<jiff::Timestamp>()
+        .unwrap();
 
     assert!(entry_is_at_or_before_checkpoint(
         &docker_entry("2026-05-05T01:02:03.123456789Z"),
@@ -68,8 +69,9 @@ fn checkpoint_filter_skips_only_entries_at_or_before_precise_checkpoint() {
 
 #[test]
 fn checkpoint_filter_keeps_entries_without_parseable_docker_checkpoint() {
-    let checkpoint =
-        chrono::DateTime::parse_from_rfc3339("2026-05-05T01:02:03.500000000Z").unwrap();
+    let checkpoint = "2026-05-05T01:02:03.500000000Z"
+        .parse::<jiff::Timestamp>()
+        .unwrap();
     let mut entry = docker_entry("2026-05-05T01:02:03.123456789Z");
     entry.docker_checkpoint = None;
 
@@ -82,12 +84,13 @@ fn checkpoint_filter_keeps_entries_without_parseable_docker_checkpoint() {
 
 #[test]
 fn docker_log_since_uses_checkpoint_when_present() {
-    let checkpoint =
-        chrono::DateTime::parse_from_rfc3339("2026-05-05T01:02:03.500000000Z").unwrap();
+    let checkpoint = "2026-05-05T01:02:03.500000000Z"
+        .parse::<jiff::Timestamp>()
+        .unwrap();
 
     assert_eq!(
         docker_log_since_unix(Some(&checkpoint), 1_779_690_000),
-        checkpoint.timestamp()
+        checkpoint.as_second()
     );
 }
 
@@ -407,4 +410,17 @@ async fn checkpoint_permit_is_released_when_the_load_fails() {
         MAX_CONCURRENT_CHECKPOINT_LOADS,
         "a failed load must not leak its permit"
     );
+}
+
+#[test]
+fn replay_compares_offset_timestamps_to_the_nanosecond() {
+    let checkpoint = "2026-05-05T01:02:03.500000000Z".parse().unwrap();
+    assert!(entry_is_at_or_before_checkpoint(
+        &docker_entry("2026-05-04T21:02:03.500000000-04:00"),
+        &checkpoint
+    ));
+    assert!(!entry_is_at_or_before_checkpoint(
+        &docker_entry("2026-05-04T21:02:03.500000001-04:00"),
+        &checkpoint
+    ));
 }

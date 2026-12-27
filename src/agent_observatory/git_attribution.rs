@@ -7,7 +7,7 @@ use crate::db::agent_observatory::{
     upsert_agent_run_commit,
 };
 use anyhow::{Context, Result};
-use chrono::{DateTime, Duration, Utc};
+use jiff::{SignedDuration, Timestamp};
 use serde_json::json;
 use std::collections::BTreeMap;
 
@@ -32,14 +32,14 @@ fn direct_actor_evidence(kind: AttributionKind) -> bool {
     )
 }
 
-fn parse_timestamp(value: &str, label: &str) -> Result<DateTime<Utc>> {
-    Ok(DateTime::parse_from_rfc3339(value)
-        .with_context(|| format!("invalid {label}: {value}"))?
-        .with_timezone(&Utc))
+fn parse_timestamp(value: &str, label: &str) -> Result<Timestamp> {
+    value
+        .parse()
+        .with_context(|| format!("invalid {label}: {value}"))
 }
 
 fn active_at(
-    observed_at: DateTime<Utc>,
+    observed_at: Timestamp,
     started_at: &str,
     last_activity_at: &str,
     ended_at: Option<&str>,
@@ -67,7 +67,7 @@ fn active_at(
             latest = timestamp;
         }
     }
-    Ok(observed_at.signed_duration_since(latest) <= Duration::seconds(ACTIVE_COMMIT_WINDOW_SECS))
+    Ok(observed_at.duration_since(latest) <= SignedDuration::from_secs(ACTIVE_COMMIT_WINDOW_SECS))
 }
 
 fn run_attributions(
@@ -75,9 +75,9 @@ fn run_attributions(
     worktree_id: i64,
     observed_at: &str,
 ) -> Result<Vec<RunAttribution>> {
-    let observed = DateTime::parse_from_rfc3339(observed_at)
-        .with_context(|| format!("invalid commit observation time: {observed_at}"))?
-        .with_timezone(&Utc);
+    let observed = observed_at
+        .parse::<jiff::Timestamp>()
+        .with_context(|| format!("invalid commit observation time: {observed_at}"))?;
     let evidence = commit_attribution_evidence(pool, worktree_id, observed_at)?;
     let mut grouped = BTreeMap::<i64, Vec<_>>::new();
     for row in evidence {

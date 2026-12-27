@@ -21,7 +21,7 @@ use crate::db::agent_observatory::{
     write_agent_projection_with_cursor, write_agent_trace_relation_without_run,
 };
 use anyhow::{Context, Result};
-use chrono::{Duration, SecondsFormat, Utc};
+use jiff::{SignedDuration, Timestamp};
 use rusqlite::params;
 use serde_json::json;
 
@@ -91,16 +91,19 @@ pub(super) fn skip(
 }
 
 pub(super) fn expires_at(observed_at: &str) -> Result<String> {
-    let observed = chrono::DateTime::parse_from_rfc3339(observed_at)
+    let observed = observed_at
+        .parse::<Timestamp>()
         .with_context(|| format!("invalid source observed_at: {observed_at}"))?;
-    Ok((observed.with_timezone(&Utc) + Duration::hours(24))
-        .to_rfc3339_opts(SecondsFormat::Millis, true))
+    Ok(crate::app::time::rfc3339_z(
+        observed + SignedDuration::from_hours(24),
+    ))
 }
 
 fn existing_run_input(row: &AgentRunRow, last_activity_at: &str) -> AgentRunUpsert {
-    let last_activity_at = chrono::DateTime::parse_from_rfc3339(last_activity_at)
+    let last_activity_at = last_activity_at
+        .parse::<Timestamp>()
         .ok()
-        .zip(chrono::DateTime::parse_from_rfc3339(&row.last_activity_at).ok())
+        .zip(row.last_activity_at.parse::<Timestamp>().ok())
         .map_or_else(
             || last_activity_at.to_string(),
             |(new, old)| {

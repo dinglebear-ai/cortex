@@ -24,9 +24,13 @@ pub(crate) struct AiSmokeWatchTarget {
 
 pub(crate) async fn ai_smoke_watch(service: &CortexService) -> Result<AiSmokeWatchReport> {
     let doctor = service.ai_doctor().await?;
-    let stamp = chrono::Utc::now().format("%Y%m%dT%H%M%SZ").to_string();
+    let stamp = jiff::Timestamp::now()
+        .strftime("%Y%m%dT%H%M%SZ")
+        .to_string();
     let session_id = format!("syslogsmokewatch{stamp}{}", std::process::id());
-    let now = chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string();
+    let now = jiff::Timestamp::now()
+        .strftime("%Y-%m-%dT%H:%M:%SZ")
+        .to_string();
     let target = smoke_watch_target(&doctor, &stamp, &session_id, &now)?;
     if let Some(parent) = target.transcript_path.parent() {
         std::fs::create_dir_all(parent)?;

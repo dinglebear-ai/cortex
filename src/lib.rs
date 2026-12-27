@@ -111,7 +111,7 @@ pub mod testing {
 
     /// Build an [`AppState`] with [`AuthPolicy::Mounted`] + a real
     /// [`lab_auth::state::AuthState`] (OAuth mode). Initialises the auth
-    /// SQLite store and generates a fresh RSA signing key under `data_dir`.
+    /// SQLite store and generates a fresh Ed25519 signing key under `data_dir`.
     ///
     /// Google credentials are stubbed — no real Google requests are made.
     pub async fn oauth_state(data_dir: &Path) -> AppState {
@@ -303,6 +303,7 @@ pub mod testing {
     pub async fn build_auth_state(data_dir: &Path) -> lab_auth::state::AuthState {
         let vars: Vec<(String, String)> = vec![
             ("CORTEX_AUTH_MODE".into(), "oauth".into()),
+            ("CORTEX_TOKEN_ENCRYPTION_KEY".into(), "ab".repeat(32)),
             (
                 "CORTEX_PUBLIC_URL".into(),
                 "https://syslog.example.com".into(),
