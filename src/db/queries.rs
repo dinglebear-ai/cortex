@@ -1310,7 +1310,7 @@ pub fn refresh_timeline_rollup(pool: &DbPool) -> Result<usize> {
         )?;
         let (new_max, folded): (Option<i64>, i64) = tx.query_row(
             "SELECT MAX(id), COUNT(*) FROM (
-                SELECT id FROM logs WHERE id > ?1 AND id <= ?2 ORDER BY id LIMIT 1000
+                SELECT id FROM logs WHERE id > ?1 AND id <= ?2 ORDER BY id LIMIT 100
             )",
             params![old_max, end],
             |r| Ok((r.get(0)?, r.get(1)?)),
