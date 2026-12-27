@@ -1102,7 +1102,7 @@ pub enum RollupRefresh {
 
 /// Read the previous watermark and aggregate from the same WAL snapshot.
 /// If all prior rows survive, only sessions with new events can have changed.
-/// Recompute their entire history (including titles and out-of-order timestamps).
+/// Merge the new rows with the summaries from that same snapshot.
 /// After deletion, rebuild all groups so even vanished sessions are removed.
 pub fn refresh_ai_session_rollup_if_stale(pool: &DbPool) -> Result<RollupRefresh> {
     refresh_sessions(pool, false)
@@ -1143,20 +1143,16 @@ fn refresh_sessions(pool: &DbPool, force: bool) -> Result<RollupRefresh> {
         if !rebuild && src_max_id == last {
             return Ok(RollupRefresh::Skipped);
         }
-        // Drive the key lookup from the new rowid range, not the entire session index.
-        let changed = if rebuild {
-            String::new()
+        // Force a rowid range scan for appends, even on very long sessions.
+        let source = if rebuild {
+            "logs WHERE".to_owned()
         } else {
-            format!(
-                "AND (ai_project, ai_tool, ai_session_id, hostname) IN (
-                SELECT ai_project, ai_tool, ai_session_id, hostname
-                FROM logs NOT INDEXED WHERE id > {last} AND ai_project IS NOT NULL)"
-            )
+            format!("logs NOT INDEXED WHERE id > {last} AND")
         };
         // TEMP table: connection-local, spills to the temp store (/tmp), never
         // to /data. Rebuilt every refresh, so drop any stale prior copy.
         build.execute("DROP TABLE IF EXISTS _ai_rollup_staging", [])?;
-        // Group in session-index order. Fetch the latest titled row by id
+        // Fetch the latest newly titled row by id
         // once per session so its title and provenance always stay together.
         build.execute(
             &format!("CREATE TEMP TABLE _ai_rollup_staging AS
@@ -1169,20 +1165,27 @@ fn refresh_sessions(pool: &DbPool, force: bool) -> Result<RollupRefresh> {
                         json_extract(metadata_json, '$.session.title'),
                         json_extract(metadata_json, '$.source.title')
                       ) IS NOT NULL) AS title_id
-                 FROM logs
-                WHERE ai_project IS NOT NULL AND ai_project != ''
+                 FROM {source} ai_project IS NOT NULL AND ai_project != ''
                   AND ai_tool IS NOT NULL AND ai_tool != ''
                   AND ai_session_id IS NOT NULL AND ai_session_id != ''
-                  {changed}
                 GROUP BY ai_project, ai_tool, ai_session_id, hostname
              )
              SELECT s.ai_project, s.ai_tool, s.ai_session_id, s.hostname,
-                    s.ai_transcript_path, s.first_seen, s.last_seen, s.event_count,
-                    COALESCE(json_extract(l.metadata_json, '$.session.title'),
-                             json_extract(l.metadata_json, '$.source.title')) AS title,
-                    COALESCE(json_extract(l.metadata_json, '$.session.title_provenance'),
-                             json_extract(l.metadata_json, '$.source.title_provenance')) AS title_provenance
-               FROM sessions s LEFT JOIN logs l ON l.id = s.title_id"),
+                    COALESCE(MIN(s.ai_transcript_path, p.ai_transcript_path),
+                             s.ai_transcript_path, p.ai_transcript_path) AS ai_transcript_path,
+                    COALESCE(MIN(s.first_seen, p.first_seen), s.first_seen) AS first_seen,
+                    COALESCE(MAX(s.last_seen, p.last_seen), s.last_seen) AS last_seen,
+                    s.event_count + COALESCE(p.event_count, 0) AS event_count,
+                    CASE WHEN s.title_id IS NULL THEN p.title ELSE COALESCE(
+                        json_extract(l.metadata_json, '$.session.title'),
+                        json_extract(l.metadata_json, '$.source.title')) END AS title,
+                    CASE WHEN s.title_id IS NULL THEN p.title_provenance ELSE COALESCE(
+                        json_extract(l.metadata_json, '$.session.title_provenance'),
+                        json_extract(l.metadata_json, '$.source.title_provenance')) END AS title_provenance
+               FROM sessions s LEFT JOIN logs l ON l.id = s.title_id
+               LEFT JOIN ai_session_rollup p ON NOT {rebuild}
+                AND (p.ai_project,p.ai_tool,p.ai_session_id,p.hostname) =
+                    (s.ai_project,s.ai_tool,s.ai_session_id,s.hostname)"),
             [],
         )?;
         let staged: i64 =
@@ -1217,12 +1220,10 @@ fn refresh_sessions(pool: &DbPool, force: bool) -> Result<RollupRefresh> {
     }
     tx.execute(
         "INSERT OR REPLACE INTO ai_session_rollup
-             (ai_project, ai_tool, ai_session_id, hostname,
-              ai_transcript_path, first_seen, last_seen, event_count,
-              title, title_provenance)
-         SELECT ai_project, ai_tool, ai_session_id, hostname,
-                ai_transcript_path, first_seen, last_seen, event_count,
-                title, title_provenance
+             (ai_project, ai_tool, ai_session_id, hostname, ai_transcript_path,
+              first_seen, last_seen, event_count, title, title_provenance)
+         SELECT ai_project, ai_tool, ai_session_id, hostname, ai_transcript_path,
+                first_seen, last_seen, event_count, title, title_provenance
          FROM _ai_rollup_staging",
         [],
     )?;

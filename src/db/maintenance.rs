@@ -138,13 +138,7 @@ pub fn db_wal_checkpoint(pool: &DbPool, mode: &str) -> Result<(i64, i64, i64)> {
     };
     let sql = format!("PRAGMA wal_checkpoint({mode})");
     let conn = pool.get()?;
-    let result = conn.query_row(&sql, [], |row| {
-        Ok((
-            row.get::<_, i64>(0)?,
-            row.get::<_, i64>(1)?,
-            row.get::<_, i64>(2)?,
-        ))
-    })?;
+    let result = conn.query_row(&sql, [], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?;
     Ok(result)
 }
 
@@ -1464,17 +1458,17 @@ pub fn maybe_checkpoint_wal_by_size(
     }
     let passive = db_wal_checkpoint(pool, "passive")?;
     if wal_checkpoint_complete(passive.0, passive.1, passive.2) {
-        // PASSIVE copies frames into the main database but deliberately keeps
-        // the WAL file at its high-water size. Once every frame is checkpointed,
-        // a bounded TRUNCATE checkpoint can safely release that disk space.
-        let truncate = db_wal_checkpoint(pool, "truncate")?;
-        if !wal_checkpoint_complete(truncate.0, truncate.1, truncate.2) {
-            tracing::warn!(
-                busy = truncate.0,
-                log_frames = truncate.1,
-                checkpointed_frames = truncate.2,
-                "WAL truncate checkpoint incomplete"
-            );
+        // TRUNCATE can hold the SQLite writer while waiting for a reader to
+        // finish. Leave the file for the next tick if either lock is busy.
+        let conn = pool.get()?;
+        let timeout: i64 = conn.query_row("PRAGMA busy_timeout", [], |r| r.get(0))?;
+        conn.busy_timeout(std::time::Duration::ZERO)?;
+        let busy = conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| {
+            r.get::<_, i64>(0)
+        });
+        conn.pragma_update(None, "busy_timeout", timeout)?;
+        if busy? != 0 {
+            tracing::debug!("WAL truncate deferred while database is busy");
         }
     }
     Ok(Some(passive))
