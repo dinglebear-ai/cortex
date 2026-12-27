@@ -1106,7 +1106,7 @@ async fn scan_and_forward_prioritizes_active_session_over_historical_backlog() {
     wiremock::Mock::given(wiremock::matchers::method("POST"))
         .and(wiremock::matchers::path("/v1/ai-transcripts"))
         .respond_with(accepted_receipt_response)
-        .expect(1)
+        .expect(10)
         .mount(&server)
         .await;
     let config = AiTranscriptForwardConfig {
@@ -1140,6 +1140,10 @@ async fn scan_and_forward_prioritizes_active_session_over_historical_backlog() {
         Some(&(MAX_BATCH_RECORDS - 1)),
         "the historical backlog must remain eligible to drain"
     );
+    for request in server.received_requests().await.unwrap() {
+        let batch: AiTranscriptIngestRequest = serde_json::from_slice(&request.body).unwrap();
+        assert_eq!(batch.records.len(), 50);
+    }
 }
 
 #[tokio::test]
@@ -1158,7 +1162,8 @@ async fn scan_and_forward_retries_after_lost_or_incomplete_receipt_response() {
                 "sessionId": "sess-1",
                 "message": {"role": "user", "content": "retry me"}
             })
-        ),
+        )
+        .repeat(51),
     );
     let server = wiremock::MockServer::start().await;
     let calls = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
@@ -1166,7 +1171,7 @@ async fn scan_and_forward_retries_after_lost_or_incomplete_receipt_response() {
     wiremock::Mock::given(wiremock::matchers::method("POST"))
         .and(wiremock::matchers::path("/v1/ai-transcripts"))
         .respond_with(move |request: &wiremock::Request| {
-            if calls_clone.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 {
+            if calls_clone.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 1 {
                 // Model the canonical commit succeeding but its receipt being
                 // lost/truncated on the return path. The sender must not move
                 // its cursor without exact receipt IDs.
@@ -1176,7 +1181,7 @@ async fn scan_and_forward_retries_after_lost_or_incomplete_receipt_response() {
                 accepted_receipt_response(request)
             }
         })
-        .expect(2)
+        .expect(4)
         .mount(&server)
         .await;
     let config = AiTranscriptForwardConfig {
@@ -1202,14 +1207,17 @@ async fn scan_and_forward_retries_after_lost_or_incomplete_receipt_response() {
         scan_and_forward(&config, &client, &mut checkpoint)
             .await
             .unwrap(),
-        1
+        51
     );
     assert_eq!(
         checkpoint
             .files
             .get(&transcript_path.to_string_lossy().to_string()),
-        Some(&1)
+        Some(&51)
     );
+    let requests = server.received_requests().await.unwrap();
+    assert_eq!(requests[0].body, requests[2].body);
+    assert_eq!(requests[1].body, requests[3].body);
 }
 
 #[tokio::test]
