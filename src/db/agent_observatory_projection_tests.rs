@@ -138,13 +138,29 @@ fn setup() -> (tempfile::TempDir, crate::db::DbPool) {
 }
 
 #[test]
+fn existing_run_events_do_not_read_historical_spans() {
+    let (_dir, pool) = setup();
+    let mut event = input();
+    let first = write_agent_projection(&pool, &event).unwrap();
+    // Make any attempt to read old spans fail, even on an empty test database.
+    pool.get()
+        .unwrap()
+        .execute_batch("ALTER TABLE otel_spans RENAME TO hidden_spans")
+        .unwrap();
+    event.event.source_id = "another-source".to_string();
+    let next = write_agent_projection(&pool, &event).unwrap();
+    assert_eq!(next.run.id, first.run.id);
+    assert!(next.event_inserted);
+}
+
+#[test]
 fn late_trace_repair_starts_from_the_projected_session() {
     let (_dir, pool) = setup();
     let conn = pool.get().unwrap();
     let plan = conn
         .prepare(&format!(
             "EXPLAIN QUERY PLAN {}",
-            super::RECONCILE_TRACES_SQL
+            super::sql::RECONCILE_TRACES_SQL
         ))
         .unwrap()
         .raw_query()

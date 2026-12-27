@@ -46,6 +46,23 @@ pub(super) fn run_id(tx: &Transaction<'_>, key: &str) -> Result<Option<i64>> {
     .context("query run ID")
 }
 
+// CROSS JOIN keeps SQLite on the session index even when no spans match.
+pub(super) const RECONCILE_TRACES_SQL: &str = "
+    UPDATE agent_run_trace_relations
+       SET run_id = ?1,
+           evidence_kind = 'exact_provider_id',
+           confidence = 0.98,
+           reason = 'late exact provider identity became available',
+           candidate_count = 1
+     WHERE id IN (
+         SELECT relation.id
+           FROM otel_spans os
+          CROSS JOIN agent_run_trace_relations relation
+             ON relation.trace_id = os.trace_id AND relation.span_id = os.span_id
+          WHERE os.hostname = ?2 AND os.ai_tool = ?3 AND os.ai_session_id = ?4
+            AND relation.run_id IS NULL
+     )";
+
 pub(super) fn upsert_run(
     tx: &Transaction<'_>,
     key: &str,
@@ -180,6 +197,16 @@ pub(super) fn upsert_run(
         || row.native_session_id != input.native_session_id
     {
         bail!("run identity conflict for key {key}");
+    }
+    // Only creating this identity can resolve earlier spans. Future spans
+    // match the existing run directly, so replay never rereads its history.
+    if existing.is_none() {
+        tx.prepare_cached(RECONCILE_TRACES_SQL)?.execute(params![
+            row.id,
+            row.hostname,
+            row.tool,
+            row.native_session_id
+        ])?;
     }
     Ok((row, changed))
 }

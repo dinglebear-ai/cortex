@@ -337,15 +337,6 @@ fn write_inner(
     } else {
         None
     };
-    // A late transcript or source can now identify earlier spans. Commit the
-    // repair alongside the run and its cursor so neither can get ahead of it.
-    tx.prepare_cached(RECONCILE_TRACES_SQL)?
-        .execute(rusqlite::params![
-            run.id,
-            run.hostname,
-            run.tool,
-            run.native_session_id
-        ])?;
     if let Some((source_name, cursor)) = cursor {
         super::advance_projection_cursor_in_tx(&tx, source_name, cursor)?;
     }
@@ -495,26 +486,6 @@ pub(crate) fn write_agent_trace_relation_without_run(
     tx.commit()?;
     Ok(row)
 }
-
-// Start with this run's indexed spans. CROSS JOIN keeps SQLite from scanning
-// every unresolved trace under the writer lock when there are no matches.
-const RECONCILE_TRACES_SQL: &str = "
-    UPDATE agent_run_trace_relations
-       SET run_id = ?1,
-           evidence_kind = 'exact_provider_id',
-           confidence = 0.98,
-           reason = 'late exact provider identity became available',
-           candidate_count = 1
-     WHERE id IN (
-         SELECT relation.id
-           FROM otel_spans os
-          CROSS JOIN agent_run_trace_relations relation
-             ON relation.trace_id = os.trace_id AND relation.span_id = os.span_id
-          WHERE os.hostname = ?2 AND os.ai_tool = ?3 AND os.ai_session_id = ?4
-            AND relation.run_id IS NULL
-          ORDER BY relation.id
-          LIMIT 64
-     )";
 
 #[cfg(test)]
 pub(super) fn write_agent_projection_with_fault(

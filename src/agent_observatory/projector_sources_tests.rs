@@ -706,7 +706,7 @@ fn no_match_cross_provider_and_late_span_resolution_never_claim_causality() {
         received_at: source_span.received_at.clone(),
         content_scrubbed: true,
     };
-    insert_otel_spans_batch(&pool, &[persisted]).unwrap();
+    insert_otel_spans_batch(&pool, std::slice::from_ref(&persisted)).unwrap();
     let SourceProjectionOutcome::Skipped(no_match) = project_agent_source(&pool, &span).unwrap()
     else {
         panic!("span without a pre-existing provider run must not create one");
@@ -756,6 +756,17 @@ fn no_match_cross_provider_and_late_span_resolution_never_claim_causality() {
     };
     assert_eq!(ambiguous_row, (None, "ambiguous".to_string(), 1));
 
+    // One late run must resolve more than a page of earlier spans even if
+    // this is the only transcript event the provider ever sends.
+    for index in 1..=64 {
+        let mut earlier = source_span.clone();
+        earlier.span_id = format!("{index:016x}");
+        let mut stored = persisted.clone();
+        stored.span_id.clone_from(&earlier.span_id);
+        insert_otel_spans_batch(&pool, &[stored]).unwrap();
+        project_agent_source(&pool, &AgentSourceRecord::OtelSpan(earlier)).unwrap();
+    }
+
     // A later exact Claude transcript/source resolves only the prior no-match
     // evidence; it does not use the Codex collision as a causal fallback.
     let seed = records(log_id).remove(0);
@@ -776,6 +787,12 @@ fn no_match_cross_provider_and_late_span_resolution_never_claim_causality() {
         resolved,
         (Some(claude.run.id), "exact_provider_id".to_string(), 0.98)
     );
+    let linked: i64 = pool.get().unwrap().query_row(
+        "SELECT COUNT(*) FROM agent_run_trace_relations WHERE run_id = ?1 AND evidence_kind = 'exact_provider_id'",
+        [claude.run.id],
+        |row| row.get(0),
+    ).unwrap();
+    assert_eq!(linked, 65);
 }
 
 #[test]
