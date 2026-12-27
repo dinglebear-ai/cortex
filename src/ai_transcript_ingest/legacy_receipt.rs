@@ -488,25 +488,24 @@ fn insert_envelopes_with_identity(
                     (ids[0], ReceiptDisposition::Accepted, false)
                 }
             };
-        if disposition == ReceiptDisposition::Accepted {
-            if entry.ai_tool.as_deref() == Some("codex") {
-                let events = crate::scanner::skill_events::extract_codex_skill_events_with_kind(
-                    &entry.message,
-                    envelope.event_kind.as_deref(),
-                )
-                .into_iter()
-                .map(|event| db::SkillEventInsert {
-                    log_id,
-                    ai_tool: "codex".to_string(),
-                    ai_project: entry.ai_project.clone(),
-                    ai_session_id: entry.ai_session_id.clone(),
-                    hostname: entry.hostname.clone(),
-                    timestamp: entry.timestamp.clone(),
-                    event,
-                })
-                .collect::<Vec<_>>();
-                db::insert_skill_events_in_tx(&tx, &events)?;
-            }
+        if disposition == ReceiptDisposition::Accepted && entry.ai_tool.as_deref() == Some("codex")
+        {
+            let events = crate::scanner::skill_events::extract_codex_skill_events_with_kind(
+                &entry.message,
+                envelope.event_kind.as_deref(),
+            )
+            .into_iter()
+            .map(|event| db::SkillEventInsert {
+                log_id,
+                ai_tool: "codex".to_string(),
+                ai_project: entry.ai_project.clone(),
+                ai_session_id: entry.ai_session_id.clone(),
+                hostname: entry.hostname.clone(),
+                timestamp: entry.timestamp.clone(),
+                event,
+            })
+            .collect::<Vec<_>>();
+            db::insert_skill_events_in_tx(&tx, &events)?;
         }
         // Expired receipts cannot prove which structured events were stored.
         // Reuse the same idempotent insert as base-envelope enrichment.
