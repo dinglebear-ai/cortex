@@ -472,9 +472,8 @@ async fn ingest_handler(
             .into_response();
     }
 
-    // Reject unsupported/ill-formed envelopes before admitting a writer. The
-    // transactional path scrubs a second time immediately before persistence
-    // so this preflight never becomes a trust boundary.
+    // Reject invalid envelopes with a 400. The persistence path independently
+    // scrubs the batch before acquiring the writer.
     let records: std::result::Result<Vec<_>, _> = request
         .records
         .into_iter()

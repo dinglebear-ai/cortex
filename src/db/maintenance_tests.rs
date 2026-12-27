@@ -92,6 +92,44 @@ fn insert_heartbeat(pool: &DbPool, hostname: &str, received_at: &str) -> i64 {
 }
 
 #[test]
+fn forward_receipt_purge_keeps_live_rows_and_scans_without_writing() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut config = test_storage_config(dir.path().join("receipts.db"));
+    config.pool_size = 1;
+    let pool = init_pool(&config)?;
+    let ts = "2026-01-01T00:00:00Z";
+    insert_logs_batch(
+        &pool,
+        &[
+            make_entry(ts, "host", "info", "one"),
+            make_entry(ts, "host", "info", "two"),
+        ],
+    )?;
+    pool.get()?.execute_batch(
+        "INSERT INTO syslog_forward_receipts VALUES
+            ('old','s',1,1,1,'record','a','2000-01-01T00:00:00Z'),
+            ('live','s',1,2,2,'record','b','2099-01-01T00:00:00Z'),
+            ('orphan','s',1,3,99,'record','c','2099-01-01T00:00:00Z');
+         INSERT INTO ai_transcript_forward_receipts
+            (source_record_id,envelope_version,log_id,provider,source_identity,source_epoch,source_revision,received_at)
+         VALUES ('old',1,1,'p','s','1','r','2000-01-01T00:00:00Z'),
+                ('live',1,2,'p','s','1','r','2099-01-01T00:00:00Z');"
+    )?;
+    assert_eq!(purge_forward_receipts(&pool, 1)?, 3);
+    let conn = pool.get()?;
+    for table in ["syslog_forward_receipts", "ai_transcript_forward_receipts"] {
+        let remaining: String =
+            conn.query_row(&format!("SELECT * FROM {table}"), [], |r| r.get(0))?;
+        assert_eq!(remaining, "live");
+    }
+    // An ordinary hourly sweep with no candidates must be entirely read-only.
+    conn.execute_batch("PRAGMA query_only=ON")?;
+    drop(conn);
+    assert_eq!(purge_forward_receipts(&pool, 2_000)?, 0);
+    Ok(())
+}
+
+#[test]
 fn test_storage_metrics_report_logical_size() {
     let dir = tempfile::tempdir().unwrap();
     let config = test_storage_config(dir.path().join("metrics.db"));

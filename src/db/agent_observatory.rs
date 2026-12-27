@@ -29,6 +29,7 @@ pub use sources::{
 
 #[path = "agent_observatory_projection.rs"]
 mod projection;
+pub(super) use projection::reconcile_existing_run_traces;
 pub use projection::{
     AgentActorUpsert, AgentProjectionOutboxInput, AgentProjectionRunMatch,
     AgentProjectionWriteInput, AgentProjectionWriteResult, AgentRunEventUpsert, AgentRunUpsert,
@@ -38,10 +39,9 @@ pub use projection::{
 };
 pub(crate) use projection::{
     AgentRepositoryObservationRunMatch, find_unique_projection_run_for_repository_observation,
-    projection_event_has_summary, reconcile_unmatched_trace_relations,
-    repair_mcp_result_projection_in_tx, write_agent_existing_run_event,
-    write_agent_existing_run_event_with_cursor, write_agent_projection_with_cursor,
-    write_agent_trace_relation_without_run,
+    projection_event_has_summary, repair_mcp_result_projection_in_tx,
+    write_agent_existing_run_event, write_agent_existing_run_event_with_cursor,
+    write_agent_projection_with_cursor, write_agent_trace_relation_without_run,
 };
 
 #[path = "agent_observatory_observations.rs"]

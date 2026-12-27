@@ -16,8 +16,7 @@ use crate::db::agent_observatory::{
     AgentRunUpsert, AgentSourceKind, AgentSourceRecord, AgentTraceRelationUpsert,
     AgentWorktreeEvidenceUpsert, EvidenceTrustLevel, RunStatus, StreamEventName,
     advance_projection_cursor, find_active_projection_worktree,
-    find_unique_projection_run_by_session, projection_event_has_summary,
-    reconcile_unmatched_trace_relations, write_agent_projection,
+    find_unique_projection_run_by_session, projection_event_has_summary, write_agent_projection,
     write_agent_projection_with_cursor, write_agent_trace_relation_without_run,
 };
 use anyhow::{Context, Result};
@@ -479,9 +478,6 @@ fn project_agent_source_inner(
         }
         None => write_agent_projection(pool, &input)?,
     };
-    // A later transcript/source may resolve an older no-match span, but only
-    // through the exact host/tool/provider-session identity; never by time.
-    let _ = reconcile_unmatched_trace_relations(pool)?;
     Ok(SourceProjectionOutcome::Projected(Box::new(written)))
 }
 

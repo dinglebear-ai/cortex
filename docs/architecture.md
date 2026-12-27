@@ -37,7 +37,7 @@ The diagram groups source families; they do not all use the same table, queue, o
 | --- | --- |
 | Process entry / runtime | `src/main.rs`, `src/runtime.rs`, `src/runtime/` |
 | Shared service | `src/app.rs`, `src/app/`; `CortexService`, validation, query and maintenance limits |
-| SQLite | `src/db.rs`, `src/db/`; pool, 63 sequential migrations, FTS5, evidence, projections, retention |
+| SQLite | `src/db.rs`, `src/db/`; pool, 64 sequential migrations, FTS5, evidence, projections, retention |
 | Syslog | `src/receiver.rs`, `src/receiver/`, `src/ingest.rs` |
 | Host collection | `src/agent.rs`, `src/agent/`, `src/heartbeat_agent.rs` |
 | Forwarded ingest | `src/ai_transcript_ingest*`, `src/agent_command_ingest.rs`, `src/agent_file_tail_ingest.rs`, `src/shell_history_ingest.rs`, `src/syslog_forward_ingest*` |
