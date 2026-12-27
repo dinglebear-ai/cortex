@@ -249,7 +249,7 @@ auth_phase_run() {
 
   auth_recreate "$LIVE_PROJECT_ROOT/tests/live/profiles/auth/compose.oauth.yaml"
   status="$(auth_http_status '' /.well-known/oauth-authorization-server GET '' "$dir/oauth-metadata.json")"; [[ "$status" == 200 ]]; jq -e '.issuer=="http://localhost:3100"' "$dir/oauth-metadata.json" >/dev/null
-  status="$(auth_http_status '' /jwks GET '' "$dir/oauth-jwks-before.json")"; [[ "$status" == 200 ]]; jq -e '.keys|length==1 and .[0].kty=="RSA" and .[0].alg=="RS256" and (.[0].kid|length>0)' "$dir/oauth-jwks-before.json" >/dev/null
+  status="$(auth_http_status '' /jwks GET '' "$dir/oauth-jwks-before.json")"; [[ "$status" == 200 ]]; jq -e '.keys|length==1 and .[0].kty=="OKP" and .[0].crv=="Ed25519" and .[0].alg=="EdDSA" and (.[0].kid|length>0)' "$dir/oauth-jwks-before.json" >/dev/null
   status="$(auth_mcp_status "$LIVE_CORTEX_TOKEN" status "$dir/oauth-static-disabled.json")"; [[ "$status" == 401 ]]
   status="$(curl -sS --max-time 15 -o "$dir/oauth-user-machine-ingest.json" -w '%{http_code}' -H 'Host: localhost' -H "Authorization: Bearer $OAUTH_read" -H 'Content-Type: application/x-protobuf' --data-binary '' "http://127.0.0.1:$LIVE_HTTP_PORT/v1/logs")"; [[ "$status" == 401 ]]
   jq -cn '{disposition:"contract-correct-n/a",boundary:"local signing-key verification",reason:"Cortex does not fetch or parse a remote JWK during bearer verification; malformed JWK belongs to provider/JWKS-client integration, which is absent from this architecture"}' >"$dir/oauth-malformed-jwk-na.json"

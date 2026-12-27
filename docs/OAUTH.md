@@ -17,10 +17,10 @@ cortex supports Google OAuth 2.0 for MCP clients. Both bearer and OAuth modes le
 Client (browser/Claude)  │  cortex HTTP :3100             │
                          │                                    │
   GET /authorize      ──▶  OAuth router (lab-auth)            │
-  POST /token         ──▶  RS256 JWT issuance (lab-auth)      │
+  POST /token         ──▶  EdDSA JWT issuance (lab-auth)      │
                          │                                    │
   POST /mcp           ──▶  AuthLayer (lab-auth middleware)    │
-    Bearer JWT        ──▶    RS256 verify → AuthContext       │
+    Bearer JWT        ──▶    EdDSA verify → AuthContext       │
     Bearer static     ──▶    constant-time compare            │
                          │                                    │
                          │  RMCP tool dispatch                │
@@ -47,7 +47,7 @@ Intentionally not mounted:
 3. Client fetches `/.well-known/oauth-authorization-server` for the full metadata document.
 4. Client constructs an `/authorize` URL (PKCE S256, `scope=cortex:read`), opens in browser.
 5. User authenticates with Google; Google redirects to `/auth/google/callback`.
-6. Server validates the Google email against `admin_email` plus any lab-auth `allowed_users` rows, issues an RS256 access token (1h TTL) and a refresh token (8h TTL).
+6. Server validates the Google email against `admin_email` plus any lab-auth `allowed_users` rows, issues an EdDSA access token (1h TTL) and a refresh token (8h TTL).
 7. Client uses `POST /token?grant_type=refresh_token` to obtain new access tokens without re-prompting.
 
 ---
@@ -116,7 +116,8 @@ disable_static_token_with_oauth = true   # default: true
 - **Non-loopback OAuth deployments still need `CORTEX_TOKEN` for OTLP HTTP/protobuf `/v1/logs`, `/v1/metrics`, and `/v1/traces` unless OTLP exposure is loopback-only or service auth is explicitly disabled behind an upstream auth layer.** OTLP ingest does not accept OAuth JWTs today. Logs allow 4 MiB request bodies; metrics and traces allow 8 MiB.
 - **OAuth file-permission checks are Unix-oriented and fail closed on non-Unix platforms.** Run OAuth mode on Linux/Unix until cortex grows audited non-Unix ACL validation.
 - **Stdio mode always uses LoopbackDev**. `cargo run -- mcp` ignores the auth config entirely — no credentials are needed or enforced.
-- **Docker bind-mount ownership**. `auth.db` and `auth-jwt.pem` are written by the container UID. Host-side backup scripts may need `sudo` or a sidecar copy step.
+- **Upgrades**. The first OAuth start archives the old RSA key and generates an Ed25519 key. Clients with outstanding RSA access tokens must refresh or sign in again. Back up the new `auth-token.key` with the authentication database. It protects stored OAuth credentials and refresh responses.
+- **Docker bind-mount ownership**. `auth.db`, `auth-token.key` and `auth-jwt.pem` are written by the container UID. Host-side backup scripts may need `sudo` or a sidecar copy step.
 - **`/register` is never mounted**. cortex supports authorization-code OAuth routes but disables dynamic client registration.
 - **RFC 9700 refresh-token rotation** is not yet implemented. The same refresh token is returned on each `POST /token?grant_type=refresh_token` call. This is tracked as known debt in CHANGELOG.md.
 
@@ -171,7 +172,7 @@ SELECT email, created_at FROM allowed_users ORDER BY created_at;
 The auth middleware (`lab_auth::AuthLayer`) runs on every `/mcp` request:
 
 - **Static token**: constant-time string compare — O(1), no DB access.
-- **JWT**: stateless RS256 verify — ~250µs per request, no DB access, no I/O.
+- **JWT**: stateless EdDSA signature verification with Ed25519.
 - **JWKS fetch**: bounded 5s timeout; result cached in `AuthState`; no per-request fetch.
 
-The tokio runtime is shared between the auth middleware, RMCP handler, syslog ingest, and DB writer. Auth does not write to any DB in the hot path. Under auth burst, the bottleneck is the RSA verify, not the database.
+The tokio runtime is shared between the auth middleware, RMCP handler, syslog ingest, and DB writer. Auth does not write to any DB in the hot path.

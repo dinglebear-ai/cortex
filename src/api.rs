@@ -53,7 +53,7 @@ use crate::db::agent_observatory as observatory;
 use crate::mcp::{AuthPolicy, build_auth_layer};
 use crate::surfaces::{get, post};
 
-mod credential_generation;
+pub(crate) mod credential_generation;
 mod investigation;
 
 /// Crate version cached at compile time (CARGO_PKG_VERSION).
@@ -473,7 +473,7 @@ pub fn resolved_integration_profile(
     let server_id = if seed.starts_with("cortex_") && seed.len() >= 23 {
         seed
     } else {
-        format!("cortex_{:x}", Sha256::digest(seed.as_bytes()))
+        format!("cortex_{}", hex::encode(Sha256::digest(seed.as_bytes())))
     };
     let public_url = config.mcp.auth.public_url.clone();
     let token_generation = credential_generation::resolve(config)?;
@@ -2165,7 +2165,7 @@ async fn rendered_session_page(
                 page.high_watermark,
                 &crate::stream::principal(&auth),
                 &filters,
-                chrono::Utc::now().timestamp(),
+                jiff::Timestamp::now().as_second(),
                 &state.cursor_keys,
             );
             while serde_json::to_vec(&page)
@@ -2181,7 +2181,7 @@ async fn rendered_session_page(
                     page.high_watermark,
                     &crate::stream::principal(&auth),
                     &filters,
-                    chrono::Utc::now().timestamp(),
+                    jiff::Timestamp::now().as_second(),
                     &state.cursor_keys,
                 );
             }

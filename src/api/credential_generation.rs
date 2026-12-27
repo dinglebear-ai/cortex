@@ -19,7 +19,7 @@ use std::io::{ErrorKind, Read as _, Write as _};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, anyhow, bail};
-use hmac::{Hmac, Mac};
+use hmac::{Hmac, KeyInit, Mac};
 use sha2::Sha256;
 
 /// File name of the persisted key, relative to the data directory.
@@ -76,7 +76,7 @@ fn create_key(path: &Path) -> Result<[u8; KEY_LEN]> {
         .map_err(|error| anyhow!("generate credential-generation key: {error}"))?;
     match publish_private_new(path, format!("{}\n", hex::encode(key)).as_bytes()) {
         Ok(()) => {
-            tracing::info!(path = %path.display(), "generated integration credential-generation key");
+            tracing::info!(path = %path.display(), "generated private key");
             Ok(key)
         }
         // Lost a creation race: the winner's key is authoritative.
@@ -113,13 +113,7 @@ fn read_key(path: &Path) -> Result<Option<[u8; KEY_LEN]>> {
     let key = hex::decode(text.trim())
         .ok()
         .and_then(|bytes| <[u8; KEY_LEN]>::try_from(bytes).ok())
-        .ok_or_else(|| {
-            anyhow!(
-                "credential-generation key `{}` is corrupt; delete it to generate a new one \
-                 (integrations will see a new auth.credential_generation and must re-trust)",
-                path.display()
-            )
-        })?;
+        .ok_or_else(|| anyhow!("private key `{}` is corrupt", path.display()))?;
     Ok(Some(key))
 }
 

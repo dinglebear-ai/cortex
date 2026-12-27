@@ -1731,12 +1731,13 @@ async fn build_auth_policy(config: &Config, is_stdio: bool) -> Result<AuthPolicy
     // Build the env-var "fake source" that lab-auth's AuthConfigBuilder consumes.
     // Lab-auth never consults real `std::env::var` here — we hand it exactly
     // what we want it to see, derived from our typed `Config`.
-    let mut vars: Vec<(String, String)> = Vec::with_capacity(16);
-    push_var(
-        &mut vars,
-        "CORTEX_AUTH_MODE",
-        if oauth_active { "oauth" } else { "bearer" },
-    );
+    // OAuth only. Use a distinct key from the signing and integration keys.
+    let path = storage_dir.join("auth-token.key");
+    let key = crate::api::credential_generation::load_or_create_key(&path)?;
+    let mut vars = vec![
+        ("CORTEX_AUTH_MODE".into(), "oauth".into()),
+        ("CORTEX_TOKEN_ENCRYPTION_KEY".into(), hex::encode(key)),
+    ];
     if let Some(url) = auth.public_url.as_deref() {
         push_var(&mut vars, "CORTEX_PUBLIC_URL", url);
     }

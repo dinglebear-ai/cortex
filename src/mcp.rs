@@ -64,7 +64,7 @@ pub enum AuthPolicy {
 }
 
 // Manual Debug impl: `lab_auth::state::AuthState` does not implement Debug
-// (it holds RSA signing keys we never want printed), but we still want
+// (it holds Ed25519 signing keys we never want printed), but we still want
 // `AuthPolicy` to be `Debug` for use in `Result::expect`/`expect_err` and
 // startup tracing.
 impl std::fmt::Debug for AuthPolicy {
@@ -109,7 +109,7 @@ pub struct AppState {
 ///
 /// # Invariant
 /// `AuthLayer` MUST NOT add any DB write path. JWT validation is stateless
-/// RS256 verify; static token is constant-time compare. If audit logging is
+/// EdDSA verify; static token is constant-time compare. If audit logging is
 /// ever needed, push to an async background channel.
 ///
 /// # Static token scopes (bearer-only)

@@ -15,7 +15,12 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-fn claims(auth: &lab_auth::state::AuthState, scope: &str, offset: i64) -> AccessClaims {
+fn claims(
+    auth: &lab_auth::state::AuthState,
+    client_id: &str,
+    scope: &str,
+    offset: i64,
+) -> AccessClaims {
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap()
@@ -32,10 +37,13 @@ fn claims(auth: &lab_auth::state::AuthState, scope: &str, offset: i64) -> Access
         sub: "live-user@example.invalid".into(),
         aud: canonical_resource_url(auth),
         exp: (now + offset) as usize,
+        nbf: None,
         iat: now as usize,
+        identity_issuer: None,
+        identity_credential_id: None,
         jti: format!("cortex-live-{now}-{scope}"),
         scope: scope.into(),
-        azp: String::new(),
+        azp: client_id.into(),
     }
 }
 
@@ -72,6 +80,10 @@ async fn main() {
         .register_client(RegisteredClient {
             client_id: client_id.clone(),
             redirect_uris: vec![redirect_uri.clone()],
+            token_endpoint_auth_method: "none".into(),
+            token_endpoint_auth_methods: Vec::new(),
+            jwks: None,
+            jwks_uri: None,
             created_at: now,
         })
         .await
@@ -82,6 +94,7 @@ async fn main() {
             client_id: client_id.clone(),
             subject: "live-user@example.invalid".to_string(),
             redirect_uri: redirect_uri.clone(),
+            resource: canonical_resource_url(&auth),
             scope: "cortex:read".to_string(),
             code_challenge,
             code_challenge_method: "S256".to_string(),
@@ -94,23 +107,23 @@ async fn main() {
     let other_dir = data.join("foreign-key");
     fs::create_dir_all(&other_dir).unwrap();
     let (_, foreign) = testing::oauth_state_with_auth_state(&other_dir).await;
-    let mut wrong_issuer = claims(&auth, "cortex:read", 900);
+    let mut wrong_issuer = claims(&auth, &client_id, "cortex:read", 900);
     wrong_issuer.iss = "https://attacker.invalid".into();
-    let mut wrong_audience = claims(&auth, "cortex:read", 900);
+    let mut wrong_audience = claims(&auth, &client_id, "cortex:read", 900);
     wrong_audience.aud = "https://other.invalid/mcp".into();
     let read = auth
         .signing_keys
-        .issue_access_token(&claims(&auth, "cortex:read", 900))
+        .issue_access_token(&claims(&auth, &client_id, "cortex:read", 900))
         .unwrap();
     let tokens = serde_json::json!({
         "read": read,
-        "admin": auth.signing_keys.issue_access_token(&claims(&auth, "cortex:admin", 900)).unwrap(),
-        "empty": auth.signing_keys.issue_access_token(&claims(&auth, "", 900)).unwrap(),
-        "expired": auth.signing_keys.issue_access_token(&claims(&auth, "cortex:read", -120)).unwrap(),
+        "admin": auth.signing_keys.issue_access_token(&claims(&auth, &client_id, "cortex:admin", 900)).unwrap(),
+        "empty": auth.signing_keys.issue_access_token(&claims(&auth, &client_id, "", 900)).unwrap(),
+        "expired": auth.signing_keys.issue_access_token(&claims(&auth, &client_id, "cortex:read", -120)).unwrap(),
         "wrong_issuer": auth.signing_keys.issue_access_token(&wrong_issuer).unwrap(),
         "wrong_audience": auth.signing_keys.issue_access_token(&wrong_audience).unwrap(),
-        "wrong_key": foreign.signing_keys.issue_access_token(&claims(&auth, "cortex:read", 900)).unwrap(),
-        "unknown_kid": replace_header(&read, serde_json::json!({"alg":"RS256","typ":"JWT","kid":"cortex-live-unknown-kid"}), true),
+        "wrong_key": foreign.signing_keys.issue_access_token(&claims(&auth, &client_id, "cortex:read", 900)).unwrap(),
+        "unknown_kid": replace_header(&read, serde_json::json!({"alg":"EdDSA","typ":"JWT","kid":"cortex-live-unknown-kid"}), true),
         "alg_none": replace_header(&read, serde_json::json!({"alg":"none","typ":"JWT"}), false),
         "lifecycle": {
             "client_id": client_id,
