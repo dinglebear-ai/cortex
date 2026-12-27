@@ -337,6 +337,15 @@ fn write_inner(
     } else {
         None
     };
+    // A late transcript or source can now identify earlier spans. Commit the
+    // repair alongside the run and its cursor so neither can get ahead of it.
+    tx.prepare_cached(RECONCILE_TRACES_SQL)?
+        .execute(rusqlite::params![
+            run.id,
+            run.hostname,
+            run.tool,
+            run.native_session_id
+        ])?;
     if let Some((source_name, cursor)) = cursor {
         super::advance_projection_cursor_in_tx(&tx, source_name, cursor)?;
     }
@@ -487,43 +496,25 @@ pub(crate) fn write_agent_trace_relation_without_run(
     Ok(row)
 }
 
-/// A later transcript/source projection may make a previously unmatchable
-/// span exact. Reconcile a fixed page only; this is evidence repair, never a
-/// timestamp-based association upgrade.
-pub(crate) fn reconcile_unmatched_trace_relations(pool: &DbPool) -> Result<usize> {
-    let connection = crate::db::write_conn(pool).context("acquire database connection")?;
-    let changed = connection.execute(
-        "UPDATE agent_run_trace_relations
-            SET run_id = (
-                    SELECT ar.id FROM otel_spans os
-                    JOIN agent_runs ar
-                      ON ar.hostname = os.hostname
-                     AND ar.tool = os.ai_tool
-                     AND ar.native_session_id = os.ai_session_id
-                   WHERE os.trace_id = agent_run_trace_relations.trace_id
-                     AND os.span_id = agent_run_trace_relations.span_id
-                 ),
-                evidence_kind = 'exact_provider_id',
-                confidence = 0.98,
-                reason = 'late exact provider identity became available',
-                candidate_count = 1
-          WHERE id IN (
-                SELECT relation.id
-                  FROM agent_run_trace_relations relation
-                  JOIN otel_spans os
-                    ON os.trace_id = relation.trace_id AND os.span_id = relation.span_id
-                  JOIN agent_runs ar
-                    ON ar.hostname = os.hostname
-                   AND ar.tool = os.ai_tool
-                   AND ar.native_session_id = os.ai_session_id
-                 WHERE relation.run_id IS NULL
-                 ORDER BY relation.id
-                 LIMIT 64
-          )",
-        [],
-    )?;
-    Ok(changed)
-}
+// Start with this run's indexed spans. CROSS JOIN keeps SQLite from scanning
+// every unresolved trace under the writer lock when there are no matches.
+const RECONCILE_TRACES_SQL: &str = "
+    UPDATE agent_run_trace_relations
+       SET run_id = ?1,
+           evidence_kind = 'exact_provider_id',
+           confidence = 0.98,
+           reason = 'late exact provider identity became available',
+           candidate_count = 1
+     WHERE id IN (
+         SELECT relation.id
+           FROM otel_spans os
+          CROSS JOIN agent_run_trace_relations relation
+             ON relation.trace_id = os.trace_id AND relation.span_id = os.span_id
+          WHERE os.hostname = ?2 AND os.ai_tool = ?3 AND os.ai_session_id = ?4
+            AND relation.run_id IS NULL
+          ORDER BY relation.id
+          LIMIT 64
+     )";
 
 #[cfg(test)]
 pub(super) fn write_agent_projection_with_fault(

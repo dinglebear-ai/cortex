@@ -137,6 +137,30 @@ fn setup() -> (tempfile::TempDir, crate::db::DbPool) {
     (dir, pool)
 }
 
+#[test]
+fn late_trace_repair_starts_from_the_projected_session() {
+    let (_dir, pool) = setup();
+    let conn = pool.get().unwrap();
+    let plan = conn
+        .prepare(&format!(
+            "EXPLAIN QUERY PLAN {}",
+            super::RECONCILE_TRACES_SQL
+        ))
+        .unwrap()
+        .raw_query()
+        .mapped(|row| row.get::<_, String>(3))
+        .collect::<rusqlite::Result<Vec<_>>>()
+        .unwrap();
+    assert!(
+        plan.iter()
+            .any(|step| step.contains("idx_otel_spans_session_time"))
+            && plan
+                .iter()
+                .any(|step| step.contains("idx_agent_run_trace_relations_trace_span")),
+        "each projection must look up only its own spans and trace pairs: {plan:?}"
+    );
+}
+
 fn table_count(connection: &Connection, table: &str) -> i64 {
     connection
         .query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| {

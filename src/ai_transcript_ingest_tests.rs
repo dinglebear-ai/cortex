@@ -861,6 +861,33 @@ async fn concurrent_conflicting_replays_return_success_and_conflict() {
     );
 }
 
+#[test]
+fn receipt_writer_validates_the_whole_batch_before_writing() {
+    let dir = tempfile::tempdir().unwrap();
+    let pool = db::init_pool(&StorageConfig::for_test(dir.path().join("receipts.db"))).unwrap();
+    pool.get()
+        .unwrap()
+        .execute_batch(
+            "CREATE TRIGGER unexpected_write BEFORE INSERT ON logs
+         BEGIN SELECT RAISE(ABORT, 'write before validation'); END;",
+        )
+        .unwrap();
+    let valid: AiTranscriptRecord = serde_json::from_value(sample_record()).unwrap();
+    let mut invalid = valid.clone();
+    invalid.envelope.source.source_revision.clear();
+    let error = insert_envelopes_with_receipts(
+        &pool,
+        vec![valid, invalid],
+        "agent-a".into(),
+        "127.0.0.1:1234".parse().unwrap(),
+    )
+    .unwrap_err();
+    assert!(
+        error.to_string().contains("invalid_evidence_identity"),
+        "{error}"
+    );
+}
+
 #[tokio::test]
 async fn same_source_record_id_is_independent_across_authenticated_principals() {
     let dir = tempfile::tempdir().unwrap();
