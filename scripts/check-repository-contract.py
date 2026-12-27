@@ -9,10 +9,11 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import tomllib
 
 
 def check(repo: Path, implementation: Path, profile: str) -> int:
-    """Apply Cortex's instruction and qualified native ARM contract exceptions."""
+    """Apply Cortex's instruction, toolchain and native ARM contracts."""
     spec = importlib.util.spec_from_file_location("cortex_pinned_fleet_contract", implementation)
     if spec is None or spec.loader is None:
         raise ImportError(f"Cannot load fleet contract: {implementation}")
@@ -73,9 +74,22 @@ def check(repo: Path, implementation: Path, profile: str) -> int:
         '${CORTEX_RMCP_REPO:-dinglebear-ai/cortex}',
         'https://raw.githubusercontent.com/$CORTEX_INSTALL_REPO/main/install.sh',
     ))
+    # Labby auth requires Rust 1.99.1. Replace only the old channel rule,
+    # retaining the fleet component checks even on the correct compiler.
+    if profile == "rust":
+        toolchain = tomllib.loads((repo / "rust-toolchain.toml").read_text())
+        if toolchain["toolchain"]["channel"] != "1.99.1":
+            print('toolchain-pinned: rust-toolchain.toml: channel must equal "1.99.1"')
+            return 1
     remaining = [
         finding for finding in findings
         if finding.check != "symlink-convention"
+        and not (
+            profile == "rust"
+            and finding.check == "toolchain-pinned"
+            and str(finding.path) == "rust-toolchain.toml"
+            and finding.message == 'channel must equal "1.97.1"'
+        )
         and not (
             native_arm_release
             and canonical_carrier
