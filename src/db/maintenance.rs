@@ -23,30 +23,38 @@ pub fn purge_forward_receipts(pool: &DbPool, chunk_size: usize) -> Result<usize>
         .context("receipt replay horizon overflow")?
         .strftime("%Y-%m-%dT%H:%M:%SZ")
         .to_string();
-    let limit = chunk_size.max(1).min(i64::MAX as usize) as i64;
+    let limit = chunk_size.clamp(1, 500) as i64;
     let mut total = 0;
-    loop {
-        let conn = crate::db::write_conn(pool)?;
-        let syslog = conn.execute(
-            "DELETE FROM syslog_forward_receipts WHERE rowid IN (
-                 SELECT r.rowid FROM syslog_forward_receipts r
-                 LEFT JOIN logs l ON l.id = r.canonical_log_id
-                 WHERE r.received_at < ?1 OR l.id IS NULL LIMIT ?2)",
-            params![cutoff, limit],
-        )?;
-        let transcripts = conn.execute(
-            "DELETE FROM ai_transcript_forward_receipts WHERE rowid IN (
-                 SELECT r.rowid FROM ai_transcript_forward_receipts r
-                 LEFT JOIN logs l ON l.id = r.log_id
-                 WHERE r.received_at < ?1 OR l.id IS NULL LIMIT ?2)",
-            params![cutoff, limit],
-        )?;
-        total += syslog + transcripts;
-        if syslog < limit as usize && transcripts < limit as usize {
-            break;
+    for (table, parent) in [
+        ("syslog_forward_receipts", "canonical_log_id"),
+        ("ai_transcript_forward_receipts", "log_id"),
+    ] {
+        // Bound each read snapshot and stop at the original end of the table.
+        // A LIMIT on matched rows alone still scans every live receipt under the lock.
+        let last = format!("SELECT coalesce(max(rowid), 0) FROM {table}");
+        let high: i64 = pool.get()?.query_row(&last, [], |row| row.get(0))?;
+        let stale =
+            format!("received_at < ?1 OR NOT EXISTS (SELECT 1 FROM logs WHERE id = r.{parent})");
+        let scan = format!(
+            "SELECT coalesce(max(rid), ?3), count(*) FILTER (WHERE {stale}) > 0
+             FROM (SELECT rowid AS rid, received_at, {parent} FROM {table}
+                   WHERE rowid > ?2 AND rowid <= ?3 ORDER BY rowid LIMIT ?4) AS r"
+        );
+        // Recheck under the lock because a receipt rowid can be reused.
+        let delete =
+            format!("DELETE FROM {table} AS r WHERE rowid > ?2 AND rowid <= ?3 AND ({stale})");
+        let mut after = 0_i64;
+        while after < high {
+            let args = params![cutoff, after, high, limit];
+            let (end, needs_delete): (i64, bool) =
+                pool.get()?.query_row(&scan, args, |r| r.try_into())?;
+            if needs_delete {
+                total +=
+                    crate::db::write_conn(pool)?.execute(&delete, params![cutoff, after, end])?;
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            after = end;
         }
-        drop(conn);
-        std::thread::sleep(std::time::Duration::from_millis(10));
     }
     Ok(total)
 }
