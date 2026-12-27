@@ -130,7 +130,7 @@ CORTEX_DOCKER_HOSTS=edgehost,nashost,devhost
 | `CORTEX_DOCKER_RECONNECT_INITIAL_MS` | no | `1000` | no | Initial reconnect delay after host stream failure |
 | `CORTEX_DOCKER_RECONNECT_MAX_MS` | no | `30000` | no | Maximum reconnect delay after repeated failures |
 
-If the legacy central pull endpoint is a docker-socket-proxy, minimum recommended permissions are:
+Both the agent and the server use `GET /version` to negotiate the Docker API version before opening streams. For central pull through docker-socket-proxy, enable `VERSION` along with the other read permissions below.
 
 ```env
 CONTAINERS=1

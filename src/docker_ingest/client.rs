@@ -20,7 +20,7 @@ pub(super) struct DockerHostClient {
 }
 
 impl DockerHostClient {
-    pub(super) fn connect(base_url: &str) -> Result<Self> {
+    pub(super) async fn connect(base_url: &str) -> Result<Self> {
         // Build an HttpConnector with TCP keepalive enabled. Bollard's stock
         // `connect_with_http` uses `HttpConnector::new()` which leaves SO_KEEPALIVE
         // off, so idle streaming connections (quiet container log streams, the
@@ -49,7 +49,9 @@ impl DockerHostClient {
             Some(base_url.to_string()),
             120,
             bollard::API_DEFAULT_VERSION,
-        )?;
+        )?
+        .negotiate_version()
+        .await?;
 
         Ok(Self { docker })
     }

@@ -191,7 +191,7 @@ async fn run_host_once(
     observability: Arc<RuntimeObservability>,
 ) -> Result<()> {
     let event_since_unix = jiff::Timestamp::now().as_second().saturating_sub(60);
-    let client = DockerHostClient::connect(&host.base_url)?;
+    let client = DockerHostClient::connect(&host.base_url).await?;
     let containers = client.list_containers().await?;
     tracing::info!(
         host = %host.name,
