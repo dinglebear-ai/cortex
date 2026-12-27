@@ -1,5 +1,43 @@
 use super::*;
 
+#[cfg(any(target_os = "linux", target_os = "macos", windows))]
+#[tokio::test]
+async fn file_event_forwards_new_session_before_recovery_scan() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap().join(".claude/projects");
+    fs::create_dir_all(&root).unwrap();
+    let server = wiremock::MockServer::start().await;
+    let post = wiremock::Mock::given(wiremock::matchers::path("/v1/ai-transcripts"))
+        .respond_with(accepted_receipt_response)
+        .expect(1)
+        .mount_as_scoped(&server)
+        .await;
+    let mut config =
+        AiTranscriptForwardConfig::new(server.uri(), None, dir.path().join("checkpoint.json"));
+    config.roots = vec![root.clone()];
+    config.poll_interval = Duration::from_secs(300);
+    let checkpoint = config.checkpoint_path.clone();
+    let task = tokio::spawn(run(config));
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while !checkpoint.exists() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+
+    let project = root.join("new-project");
+    fs::create_dir(&project).unwrap();
+    write_file(
+        &project.join("session.jsonl"),
+        "{\"type\":\"user\",\"sessionId\":\"s\",\"message\":{\"role\":\"user\",\"content\":\"hello\"}}\n",
+    );
+    tokio::time::timeout(Duration::from_secs(10), post.wait_until_satisfied())
+        .await
+        .unwrap();
+    task.abort();
+}
+
 #[path = "ai_transcript_recovery_tests.rs"]
 mod recovery_integration;
 

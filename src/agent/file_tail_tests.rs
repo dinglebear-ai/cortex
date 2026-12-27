@@ -1,5 +1,19 @@
 use super::*;
 
+#[cfg(any(target_os = "linux", target_os = "macos", windows))]
+#[tokio::test]
+async fn file_event_wakes_tail_after_replacement() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("app.log");
+    std::fs::write(&path, "old\n").unwrap();
+    let (_watcher, changed) = crate::agent::watch_files(&[&path]);
+    std::fs::rename(&path, dir.path().join("app.log.1")).unwrap();
+    std::fs::write(&path, "new\n").unwrap();
+    tokio::time::timeout(Duration::from_secs(10), changed.notified())
+        .await
+        .unwrap();
+}
+
 #[test]
 fn source_id_is_uri_safe_and_stable() {
     assert_eq!(source_id("plex media/server"), "plex-media-server");

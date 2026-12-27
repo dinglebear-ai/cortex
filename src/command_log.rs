@@ -613,12 +613,7 @@ fn read_spool_chunk(
     Ok((parsed, consumed as u64, reached_eof))
 }
 
-/// Poll `spool_path` forever, forwarding new agent-command records to
-/// `target` every `interval` and logging what shipped. Runs as one more
-/// supervised stream inside `cortex agent`, alongside AI-transcript
-/// forwarding — the spool otherwise only drains via a manual
-/// `cortex shell agent index --server` invocation, which nothing was
-/// actually scheduling (see bead: agent-forwarded AI transcript ingestion).
+/// Forward on append and recheck every `interval` for missed events.
 ///
 /// Never returns except on error, matching the other agent streams'
 /// contract with `run_agent_streams`'s outer restart-on-error wrapper.
@@ -628,6 +623,7 @@ pub async fn run_agent_command_forward_loop(
     token: Option<String>,
     interval: std::time::Duration,
 ) -> Result<()> {
+    let (_watcher, changed) = crate::agent::watch_files(&[&spool_path]);
     loop {
         match forward_agent_command_spool(&spool_path, &target, token.as_deref()).await {
             Ok(result) if result.imported > 0 || result.errors > 0 => {
@@ -639,14 +635,12 @@ pub async fn run_agent_command_forward_loop(
                 );
             }
             Ok(_) => {}
-            Err(error) => {
-                tracing::warn!(
-                    error = format!("{error:#}"),
-                    "agent command spool forward failed"
-                );
-            }
+            Err(error) => tracing::warn!(
+                error = format!("{error:#}"),
+                "agent command spool forward failed"
+            ),
         }
-        tokio::time::sleep(interval).await;
+        let _ = tokio::time::timeout(interval, changed.notified()).await;
     }
 }
 

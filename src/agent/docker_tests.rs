@@ -287,6 +287,84 @@ fn clean_event_stream_eof_is_a_restartable_error() {
     assert!(error.to_string().contains("ended unexpectedly"));
 }
 
+#[tokio::test]
+async fn docker_discovery_survives_cancelling_a_stopped_container() {
+    use wiremock::{Mock, MockServer, ResponseTemplate, matchers::path_regex};
+
+    let server = MockServer::start().await;
+    let dir = tempfile::tempdir().unwrap();
+    let docker = connect(&server.uri()).unwrap();
+    let sender = Arc::new(SyslogSender::new(
+        String::new(),
+        None,
+        dir.path().join("spool"),
+    ));
+    let started = Arc::new(Notify::new());
+    let wake = started.clone();
+    let first = Mock::given(path_regex(".*/containers/json$"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!([{"Id":"one"}])))
+        .expect(1)
+        .mount_as_scoped(&server)
+        .await;
+    let logs = Mock::given(path_regex(".*/containers/one/logs$"))
+        .respond_with(ResponseTemplate::new(200).set_delay(Duration::from_secs(60)))
+        .expect(1)
+        .mount_as_scoped(&server)
+        .await;
+    let task =
+        tokio::spawn(async move { run_docker_log_forwarder(&docker, "host", sender, &wake).await });
+    tokio::time::timeout(Duration::from_secs(10), async {
+        logs.wait_until_satisfied().await;
+        drop(first);
+        for _ in 0..3 {
+            let empty = Mock::given(path_regex(".*/containers/json$"))
+                .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!([])))
+                .expect(1)
+                .mount_as_scoped(&server)
+                .await;
+            started.notify_one();
+            empty.wait_until_satisfied().await;
+        }
+    })
+    .await
+    .unwrap();
+    task.abort();
+}
+
+#[tokio::test]
+async fn docker_start_event_wakes_log_discovery_even_during_enumeration() {
+    let server = wiremock::MockServer::start().await;
+    let dir = tempfile::tempdir().unwrap();
+    let docker = connect(&server.uri()).unwrap();
+    let sender = Arc::new(SyslogSender::new(
+        String::new(),
+        None,
+        dir.path().join("spool"),
+    ));
+    for action in ["start", "restart", "exec_start"] {
+        let event = serde_json::to_string(&lifecycle_event(action, None)).unwrap();
+        let _mock = wiremock::Mock::given(wiremock::matchers::path_regex(".*/events$"))
+            .respond_with(
+                wiremock::ResponseTemplate::new(200).set_body_string(format!("{event}\n")),
+            )
+            .expect(1)
+            .mount_as_scoped(&server)
+            .await;
+        let started = Notify::new();
+        let result = run_docker_event_forwarder(&docker, "host", sender.clone(), &started).await;
+        assert!(
+            result
+                .unwrap_err()
+                .to_string()
+                .contains("event stream ended")
+        );
+        assert_eq!(
+            futures_util::poll!(Box::pin(started.notified())).is_ready(),
+            action != "exec_start"
+        );
+    }
+}
+
 #[test]
 fn forwarded_log_severity_preserves_structured_levels_and_fallbacks() {
     for (stderr, message, expected) in [

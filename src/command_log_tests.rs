@@ -611,6 +611,37 @@ async fn forward_agent_command_spool_posts_and_truncates_on_success() {
 }
 
 #[tokio::test]
+#[cfg(any(target_os = "linux", target_os = "macos", windows))]
+async fn file_event_drains_new_command_before_recovery_scan() {
+    let dir = tempfile::tempdir().unwrap();
+    let spool = dir.path().join("agent-command.jsonl");
+    let server = MockServer::start().await;
+    let post = Mock::given(path("/v1/agent-commands"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(
+            r#"{"scanned":1,"imported":1,"skipped":0,"skipped_duplicates":0,"errors":0}"#,
+        ))
+        .expect(1)
+        .mount_as_scoped(&server)
+        .await;
+    let mut forwarder = Box::pin(run_agent_command_forward_loop(
+        spool.clone(),
+        server.uri(),
+        None,
+        std::time::Duration::from_secs(300),
+    ));
+    assert!(futures_util::poll!(&mut forwarder).is_pending());
+    append_spool_record(&spool, &sample_agent_command_record("echo hi")).unwrap();
+    let task = tokio::spawn(forwarder);
+    tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        post.wait_until_satisfied(),
+    )
+    .await
+    .unwrap();
+    task.abort();
+}
+
+#[tokio::test]
 async fn run_agent_command_forward_loop_drains_spool_on_first_tick() {
     let dir = tempfile::tempdir().unwrap();
     let spool_path = dir.path().join("agent-command.jsonl");

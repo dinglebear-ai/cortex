@@ -257,6 +257,8 @@ The host agent can post bounded JSON snapshots to `POST /v1/heartbeats`. Heartbe
 
 Heartbeat request bodies are capped at 256 KiB. Heartbeat data has short operational retention separate from the main log-retention policy.
 
+The agent follows journald and attached Docker streams continuously. Docker start and restart events trigger discovery. File notifications wake configured syslog and application tails, transcript forwarding, the agent command spool, and shell history including Atuin WAL writes. Heartbeats and resource samples keep their cadence. Periodic checks recover missed events on filesystems without reliable notifications. Events trigger the existing readers and preserve their checkpoint and receipt rules.
+
 ### AI transcripts
 
 Cortex indexes local and forwarded transcript data from:

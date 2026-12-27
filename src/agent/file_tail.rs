@@ -18,7 +18,6 @@ mod state;
 pub use state::checkpoint_path;
 use state::{State, Store};
 
-const EOF_SLEEP_MS: u64 = 500;
 static DELIVERY_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Debug, Clone)]
@@ -36,6 +35,7 @@ pub async fn run(config: FileTailForwardConfig) -> Result<()> {
         .build()
         .context("failed to build file-tail forwarder client")?;
     validate_config(&config)?;
+    let (_watcher, changed) = super::watch_files(&[&config.source.path]);
     // Keep a single owner for this bounded outbox throughout delivery.
     let (store, saved) = Store::open(&config.checkpoint_path).await?;
     let (mut reader, mut state) = if let Some(saved) = saved {
@@ -88,7 +88,7 @@ pub async fn run(config: FileTailForwardConfig) -> Result<()> {
         // Cursor and pending evidence commit together before any network attempt.
         store.save(&state).await?;
         if state.pending.is_none() {
-            tokio::time::sleep(Duration::from_millis(EOF_SLEEP_MS)).await;
+            let _ = tokio::time::timeout(Duration::from_secs(5), changed.notified()).await;
         }
     }
 }
