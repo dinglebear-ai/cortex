@@ -1106,8 +1106,8 @@ pub enum RollupRefresh {
 }
 
 /// Refresh the rollup only if the AI-row partition changed since the last
-/// refresh (bead cortex-g33v). The full re-aggregation is a temp-btree
-/// `GROUP BY` over the whole AI partition (~4s at scale) and holds the
+/// refresh (bead cortex-g33v). The full re-aggregation groups the entire
+/// AI partition by the indexed session key and holds the
 /// maintenance permit while running; the common case on the background cadence
 /// is "nothing changed", so this skips that work via the cheap
 /// [`ai_rows_watermark`] fingerprint.
@@ -1159,7 +1159,7 @@ pub fn refresh_ai_session_rollup_if_stale(pool: &DbPool) -> Result<RollupRefresh
 /// bead syslog-mcp-rvcz for the full rationale.
 ///
 /// ## Staging + swap (writer-starvation fix, bead syslog-mcp-rvcz)
-/// The full `GROUP BY` over the AI partition costs ~4s at scale. Previously it
+/// The full `GROUP BY` over the AI partition can be expensive. Previously it
 /// ran inside the `IMMEDIATE` write transaction, holding the single WAL writer
 /// slot for that whole window and starving the ingest writer (dropped inserts)
 /// and bloating the WAL. We now split it:
@@ -1189,94 +1189,65 @@ pub fn refresh_ai_session_rollup(pool: &DbPool) -> Result<usize> {
     // does not contend for the single WAL writer slot. The watermark and the
     // GROUP BY both read from this one consistent snapshot, so the stored
     // fingerprint exactly describes the data we aggregate.
-    let (src_count, src_max_id, staged, rollup_eligible) = {
+    let (src_count, src_max_id, staged) = {
         let build = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Deferred)?;
         let (src_count, src_max_id) = ai_rows_watermark(&build)?;
         // TEMP table: connection-local, spills to the temp store (/tmp), never
         // to /data. Rebuilt every refresh, so drop any stale prior copy.
         build.execute("DROP TABLE IF EXISTS _ai_rollup_staging", [])?;
+        // Group in session-index order. Fetch the latest titled row by id
+        // once per session so its title and provenance always stay together.
         build.execute(
             "CREATE TEMP TABLE _ai_rollup_staging AS
-             WITH eligible AS MATERIALIZED (
-               SELECT id, ai_project, ai_tool, ai_session_id, hostname,
-                      ai_transcript_path, timestamp,
-                      COALESCE(json_extract(metadata_json, '$.session.title'),
-                               json_extract(metadata_json, '$.source.title')) AS title,
-                      COALESCE(json_extract(metadata_json, '$.session.title_provenance'),
-                               json_extract(metadata_json, '$.source.title_provenance')) AS title_provenance
+             WITH sessions AS (
+               SELECT ai_project, ai_tool, ai_session_id, hostname,
+                      MIN(ai_transcript_path) AS ai_transcript_path,
+                      MIN(timestamp) AS first_seen, MAX(timestamp) AS last_seen,
+                      COUNT(*) AS event_count,
+                      MAX(id) FILTER (WHERE COALESCE(
+                        json_extract(metadata_json, '$.session.title'),
+                        json_extract(metadata_json, '$.source.title')
+                      ) IS NOT NULL) AS title_id
                  FROM logs
                 WHERE ai_project IS NOT NULL AND ai_project != ''
                   AND ai_tool IS NOT NULL AND ai_tool != ''
                   AND ai_session_id IS NOT NULL AND ai_session_id != ''
-             ),
-             latest_titles AS (
-               SELECT ai_project, ai_tool, ai_session_id, hostname, title, title_provenance
-                 FROM (
-                   SELECT ai_project, ai_tool, ai_session_id, hostname, title, title_provenance,
-                          ROW_NUMBER() OVER (
-                            PARTITION BY ai_project, ai_tool, ai_session_id, hostname
-                            ORDER BY id DESC
-                          ) AS title_rank
-                     FROM eligible WHERE title IS NOT NULL
-                 ) WHERE title_rank = 1
+                GROUP BY ai_project, ai_tool, ai_session_id, hostname
              )
-             SELECT e.ai_project, e.ai_tool, e.ai_session_id, e.hostname,
-                    MIN(e.ai_transcript_path) AS ai_transcript_path,
-                    MIN(e.timestamp) AS first_seen,
-                    MAX(e.timestamp) AS last_seen,
-                    COUNT(*) AS event_count,
-                    t.title, t.title_provenance
-               FROM eligible e
-               LEFT JOIN latest_titles t
-                 ON t.ai_project = e.ai_project AND t.ai_tool = e.ai_tool
-                AND t.ai_session_id = e.ai_session_id AND t.hostname = e.hostname
-              GROUP BY e.ai_project, e.ai_tool, e.ai_session_id, e.hostname,
-                       t.title, t.title_provenance",
+             SELECT s.ai_project, s.ai_tool, s.ai_session_id, s.hostname,
+                    s.ai_transcript_path, s.first_seen, s.last_seen, s.event_count,
+                    COALESCE(json_extract(l.metadata_json, '$.session.title'),
+                             json_extract(l.metadata_json, '$.source.title')) AS title,
+                    COALESCE(json_extract(l.metadata_json, '$.session.title_provenance'),
+                             json_extract(l.metadata_json, '$.source.title_provenance')) AS title_provenance
+               FROM sessions s LEFT JOIN logs l ON l.id = s.title_id",
             [],
         )?;
         let staged: i64 =
             build.query_row("SELECT COUNT(*) FROM _ai_rollup_staging", [], |r| r.get(0))?;
-        // Rollup-eligible row count under the SAME read snapshot, using the
-        // EXACT predicate as the staging INSERT above. Must be computed inside
-        // this transaction (not after commit / on a fresh connection): under
-        // one snapshot, any row matching this predicate yields >=1 GROUP BY
-        // group, so `staged == 0` IMPLIES `rollup_eligible == 0`. The R1 guard
-        // below relies on that mutual consistency; counting under a different
-        // snapshot would let a concurrent INSERT revive a false positive.
-        let rollup_eligible: i64 = build.query_row(
-            "SELECT COUNT(*) FROM logs
-             WHERE ai_project IS NOT NULL AND ai_project != ''
-               AND ai_tool IS NOT NULL AND ai_tool != ''
-               AND ai_session_id IS NOT NULL AND ai_session_id != ''",
-            [],
-            |r| r.get(0),
-        )?;
-        // Commit the read snapshot (releases the read lock). The TEMP table
-        // survives the commit — it is tied to the connection, not the txn.
+        // Guard an empty swap against the full predicate in this snapshot.
+        // The broader watermark includes project-only rows that legitimately
+        // produce no sessions. A fresh snapshot could see a concurrent insert.
+        debug_assert!(staged >= 0, "staging row count must be non-negative");
+        if staged == 0 {
+            let eligible: i64 = build.query_row(
+                "SELECT COUNT(*) FROM logs
+                 WHERE ai_project IS NOT NULL AND ai_project != ''
+                   AND ai_tool IS NOT NULL AND ai_tool != ''
+                   AND ai_session_id IS NOT NULL AND ai_session_id != ''",
+                [],
+                |r| r.get(0),
+            )?;
+            anyhow::ensure!(
+                eligible == 0,
+                "ai_session_rollup staging table is empty despite {eligible} \
+                 rollup-eligible AI rows present — the build and swap MUST share one \
+                 Connection (TEMP tables are connection-local); refusing to wipe the rollup"
+            );
+        }
         build.commit()?;
-        (src_count, src_max_id, staged, rollup_eligible)
+        (src_count, src_max_id, staged)
     };
-
-    // R1 guardrail (bead syslog-mcp-rvcz security addendum): the same-connection
-    // requirement is NOT compile-time enforceable. If a refactor ever ran the
-    // build on a different pooled connection, the TEMP table would be invisible
-    // here and the swap would wipe the rollup. We must distinguish that
-    // regression from a LEGITIMATELY empty rollup: rows can have `ai_project`
-    // set but no recognized `ai_tool`/`ai_session_id` (e.g. OTLP logs carrying
-    // only project.path), which the watermark counts (`src_count > 0`) but the
-    // rollup GROUP BY correctly excludes (`staged == 0`). Comparing against
-    // `src_count` would error forever on that data shape. Instead, only bail
-    // when staging is empty AND rows matching the FULL rollup predicate exist —
-    // i.e. the build genuinely produced groups but the TEMP table is invisible.
-    debug_assert!(staged >= 0, "staging row count must be non-negative");
-    if staged == 0 && rollup_eligible > 0 {
-        return Err(anyhow::anyhow!(
-            "ai_session_rollup staging table is empty despite {rollup_eligible} \
-             rollup-eligible AI rows present — the build and swap MUST share one \
-             Connection (TEMP tables are connection-local); refusing to wipe the \
-             rollup"
-        ));
-    }
 
     // --- Phase 2: SWAP under a sub-millisecond IMMEDIATE write lock ---------
     // IMMEDIATE (not DEFERRED): take the write lock up front. We read nothing
