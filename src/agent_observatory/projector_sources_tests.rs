@@ -672,7 +672,7 @@ fn exact_span_association_is_versioned_private_and_atomic_with_projection() {
 
 #[test]
 fn no_match_cross_provider_and_late_span_resolution_never_claim_causality() {
-    let (pool, _dir, log_id) = setup();
+    let (pool, dir, log_id) = setup();
     let span = otlp_span_record();
     let AgentSourceRecord::OtelSpan(source_span) = &span else {
         unreachable!()
@@ -788,6 +788,26 @@ fn no_match_cross_provider_and_late_span_resolution_never_claim_causality() {
         (Some(claude.run.id), "exact_provider_id".to_string(), 0.98)
     );
     let linked: i64 = pool.get().unwrap().query_row(
+        "SELECT COUNT(*) FROM agent_run_trace_relations WHERE run_id = ?1 AND evidence_kind = 'exact_provider_id'",
+        [claude.run.id],
+        |row| row.get(0),
+    ).unwrap();
+    assert_eq!(linked, 65);
+
+    // Version 63 repaired just 64 spans. The final one must resolve on
+    // upgrade even when this run never receives another source event.
+    {
+        let conn = pool.get().unwrap();
+        conn.execute_batch(
+            "UPDATE agent_run_trace_relations SET run_id = NULL, evidence_kind = 'no_match'
+             WHERE id = (SELECT MAX(id) FROM agent_run_trace_relations);
+             DELETE FROM schema_migrations WHERE version = 64;",
+        )
+        .unwrap();
+    }
+    drop(pool);
+    let upgraded = init_pool(&StorageConfig::for_test(dir.path().join("projection.db"))).unwrap();
+    let linked: i64 = upgraded.get().unwrap().query_row(
         "SELECT COUNT(*) FROM agent_run_trace_relations WHERE run_id = ?1 AND evidence_kind = 'exact_provider_id'",
         [claude.run.id],
         |row| row.get(0),

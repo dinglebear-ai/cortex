@@ -27,6 +27,7 @@ mod refs;
 #[path = "agent_observatory_projection_sql.rs"]
 mod sql;
 pub(crate) use mcp_enrichment::repair_mcp_result_projection_in_tx;
+pub(in crate::db) use sql::reconcile_existing_run_traces;
 #[path = "agent_observatory_projection/summary.rs"]
 mod summary;
 #[path = "agent_observatory_projection_tie_break.rs"]

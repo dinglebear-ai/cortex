@@ -63,6 +63,22 @@ pub(super) const RECONCILE_TRACES_SQL: &str = "
             AND relation.run_id IS NULL
      )";
 
+/// Older projectors repaired only 64 relations per event, even for a known run.
+pub(in crate::db) fn reconcile_existing_run_traces(tx: &Transaction<'_>) -> Result<()> {
+    let mut runs = tx.prepare("SELECT id, hostname, tool, native_session_id FROM agent_runs")?;
+    let mut rows = runs.query([])?;
+    let mut repair = tx.prepare(RECONCILE_TRACES_SQL)?;
+    while let Some(row) = rows.next()? {
+        repair.execute(params![
+            row.get::<_, i64>(0)?,
+            row.get_ref(1)?.as_str()?,
+            row.get_ref(2)?.as_str()?,
+            row.get_ref(3)?.as_str()?,
+        ])?;
+    }
+    Ok(())
+}
+
 pub(super) fn upsert_run(
     tx: &Transaction<'_>,
     key: &str,

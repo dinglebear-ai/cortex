@@ -29,6 +29,7 @@ pub use sources::{
 
 #[path = "agent_observatory_projection.rs"]
 mod projection;
+pub(super) use projection::reconcile_existing_run_traces;
 pub use projection::{
     AgentActorUpsert, AgentProjectionOutboxInput, AgentProjectionRunMatch,
     AgentProjectionWriteInput, AgentProjectionWriteResult, AgentRunEventUpsert, AgentRunUpsert,

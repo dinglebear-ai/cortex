@@ -77,8 +77,9 @@ impl std::ops::DerefMut for GraphStagingConnection {
 }
 
 pub(crate) fn graph_staging_conn(pool: &DbPool) -> Result<GraphStagingConnection> {
-    let (db_path, synchronous, cache_size, mmap_size, analysis_limit, busy_timeout): (
+    let (db_path, synchronous, cache_size, mmap_size, analysis_limit, busy_timeout, autocheckpoint): (
         String,
+        i64,
         i64,
         i64,
         i64,
@@ -98,6 +99,7 @@ pub(crate) fn graph_staging_conn(pool: &DbPool) -> Result<GraphStagingConnection
             conn.query_row("PRAGMA mmap_size", [], |row| row.get(0))?,
             conn.query_row("PRAGMA analysis_limit", [], |row| row.get(0))?,
             conn.query_row("PRAGMA busy_timeout", [], |row| row.get(0))?,
+            conn.query_row("PRAGMA wal_autocheckpoint", [], |row| row.get(0))?,
         )
     };
     anyhow::ensure!(
@@ -110,6 +112,7 @@ pub(crate) fn graph_staging_conn(pool: &DbPool) -> Result<GraphStagingConnection
     conn.pragma_update(None, "mmap_size", mmap_size)?;
     conn.pragma_update(None, "analysis_limit", analysis_limit)?;
     conn.pragma_update(None, "busy_timeout", busy_timeout)?;
+    conn.pragma_update(None, "wal_autocheckpoint", autocheckpoint)?;
     Ok(GraphStagingConnection(conn))
 }
 
@@ -258,7 +261,7 @@ pub(crate) fn try_write_conn_for(
     }
 }
 
-pub const KNOWN_SCHEMA_VERSION: i64 = 63;
+pub const KNOWN_SCHEMA_VERSION: i64 = 64;
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct SchemaVersionInfo {
@@ -469,15 +472,7 @@ pub fn init_pool(config: &StorageConfig) -> Result<DbPool> {
     // These triggers caused write-lock contention during bulk deletes (retention
     // purge, storage enforcement). See schema comment above for rationale.
     // Guarded by schema_migrations so it runs exactly once per database.
-    let migration_1_applied: bool = conn
-        .query_row(
-            "SELECT COUNT(*) FROM schema_migrations WHERE version = 1",
-            [],
-            |row| row.get::<_, i64>(0),
-        )
-        .unwrap_or(0)
-        > 0;
-    if !migration_1_applied {
+    if !migration_applied(&conn, 1).unwrap_or(false) {
         conn.execute_batch(
             "DROP TRIGGER IF EXISTS logs_ad;
              DROP TRIGGER IF EXISTS logs_au;
@@ -489,15 +484,7 @@ pub fn init_pool(config: &StorageConfig) -> Result<DbPool> {
     // Migration 2: store per Docker host/container checkpoints for optional
     // docker-socket-proxy log ingestion. This lets short cortex outages
     // replay from Docker's local log store with /containers/{id}/logs?since=.
-    let migration_2_applied: bool = conn
-        .query_row(
-            "SELECT COUNT(*) FROM schema_migrations WHERE version = 2",
-            [],
-            |row| row.get::<_, i64>(0),
-        )
-        .unwrap_or(0)
-        > 0;
-    if !migration_2_applied {
+    if !migration_applied(&conn, 2).unwrap_or(false) {
         conn.execute_batch(
             "CREATE TABLE IF NOT EXISTS docker_ingest_checkpoints (
                  host_name      TEXT NOT NULL,
@@ -524,15 +511,7 @@ pub fn init_pool(config: &StorageConfig) -> Result<DbPool> {
     // /health endpoint will not respond and syslog UDP packets may be dropped
     // at the kernel buffer during that window. Operators upgrading on a
     // populated DB should plan for a brief health-check gap.
-    let migration_3_applied: bool = conn
-        .query_row(
-            "SELECT COUNT(*) FROM schema_migrations WHERE version = 3",
-            [],
-            |row| row.get::<_, i64>(0),
-        )
-        .unwrap_or(0)
-        > 0;
-    if !migration_3_applied {
+    if !migration_applied(&conn, 3).unwrap_or(false) {
         tracing::info!(
             "Migration 3: starting CREATE INDEX idx_logs_app_name_received_at \
              — may take several minutes on large databases, write lock held"
@@ -3678,6 +3657,18 @@ pub fn init_pool(config: &StorageConfig) -> Result<DbPool> {
         tracing::info!("Migration 63: forwarded device attribution projection ready");
     }
 
+    if !migration_applied(&conn, 64)? {
+        let tx = conn.transaction()?;
+        if table_exists(&tx, "agent_run_trace_relations")?
+            && table_exists(&tx, "agent_runs")?
+            && table_exists(&tx, "otel_spans")?
+        {
+            super::agent_observatory::reconcile_existing_run_traces(&tx)?;
+        }
+        tx.execute("INSERT INTO schema_migrations(version) VALUES(64)", [])?;
+        tx.commit()?;
+    }
+
     // Recreate additive expiry coupling after historical dependency repair.
     super::host_attribution::install_lineage_expiry_trigger(&conn)?;
 
@@ -4435,6 +4426,14 @@ fn configure_connection_pragmas(
 ) -> rusqlite::Result<()> {
     if storage.wal_mode {
         conn.execute_batch("PRAGMA journal_mode=WAL;")?;
+        // A long reader can leave gigabytes for the next commit to checkpoint
+        // while it holds writer admission. Let the periodic storage task do
+        // that work when both the task and its size threshold are enabled.
+        if storage.wal_checkpoint_mb > 0
+            && (storage.max_db_size_mb > 0 || storage.min_free_disk_mb > 0)
+        {
+            conn.pragma_update(None, "wal_autocheckpoint", 0)?;
+        }
     }
     conn.pragma_update(None, "synchronous", "NORMAL")?;
     conn.pragma_update(None, "busy_timeout", 5000_i64)?;
