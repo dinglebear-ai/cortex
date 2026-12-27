@@ -21,7 +21,7 @@ serde = { version = "1", features = ["derive"] }
 # file through replace_json_version reorders every key alphabetically — a huge,
 # semantically-pointless diff on server.json / mcpb/manifest.json each bump.
 serde_json = { version = "1", features = ["preserve_order"] }
-toml = "0.9"
+toml = "1.2"
 
 [dev-dependencies]
 tempfile = "3"

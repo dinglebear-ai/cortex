@@ -109,7 +109,7 @@ They are alternatives to managed setup, not additional installation steps.
 
 | Dependency | Version | Purpose |
 | --- | --- | --- |
-| Rust | 1.97.1 | Pinned by `rust-toolchain.toml`; see [RUST.md](RUST.md) |
+| Rust | 1.99.1 | Pinned by `rust-toolchain.toml`; see [RUST.md](RUST.md) |
 | cargo | (bundled) | Build system and package manager |
 | Docker | 24+ | Container deployment |
 | Docker Compose | v2+ | Orchestration |

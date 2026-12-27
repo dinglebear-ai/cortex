@@ -41,7 +41,7 @@ For deployment-specific options and host layouts, use [SETUP.md](../SETUP.md), [
 
 ## Containers
 
-The source-build definition is [`config/Dockerfile`](../../config/Dockerfile), selected by [`docker-compose.yml`](../../docker-compose.yml). It uses a Rust 1.97.1 builder and a Debian bookworm-slim runtime, with the binary plus required runtime tools and backup helper. The runtime runs as UID/GID 1000 and uses `CMD ["cortex", "serve", "mcp"]`; there is no separate shell entrypoint to maintain.
+The source-build definition is [`config/Dockerfile`](../../config/Dockerfile), selected by [`docker-compose.yml`](../../docker-compose.yml). It uses a Rust 1.99.1 builder and a Debian bookworm-slim runtime, with the binary plus required runtime tools and backup helper. The runtime runs as UID/GID 1000 and uses `CMD ["cortex", "serve", "mcp"]`; there is no separate shell entrypoint to maintain.
 
 ```bash
 just docker-build

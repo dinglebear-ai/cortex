@@ -29,7 +29,7 @@ contracts without contacting a deployed Cortex.
 
 ## Prerequisites and safety
 
-Isolated profiles need Bash, Python 3, Rust 1.97.1, jq, OpenSSL, and a reachable
+Isolated profiles need Bash, Python 3, Rust 1.99.1, jq, OpenSSL, and a reachable
 Docker daemon with Compose v2. Artifact qualification additionally needs an
 allowlisted, checksum-pinned artifact manifest. Fleet/provider profiles require
 an immutable target manifest and separately supplied short-lived grants; they
