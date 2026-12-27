@@ -223,7 +223,7 @@ fn threshold_truncate_defers_new_frames_until_the_next_passive_checkpoint() -> R
     assert!(wal_checkpoint_complete(busy, frames, copied));
 
     writer.execute_batch("INSERT INTO probe VALUES (1)")?;
-    truncate_idle_wal(&*pool.get()?)?;
+    assert!(truncate_or_catch_up(&*pool.get()?)?);
     let wal = sqlite_sidecar_path(&path, "wal");
     assert!(wal.metadata()?.len() > 0);
     maybe_checkpoint_wal_by_size(&pool, &path, 1)?;

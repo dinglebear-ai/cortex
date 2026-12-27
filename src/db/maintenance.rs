@@ -137,8 +137,7 @@ pub fn db_wal_checkpoint(pool: &DbPool, mode: &str) -> Result<(i64, i64, i64)> {
         other => anyhow::bail!("unsupported WAL checkpoint mode: {other}"),
     };
     let sql = format!("PRAGMA wal_checkpoint({mode})");
-    let conn = pool.get()?;
-    Ok(conn.query_row(&sql, [], |row| row.try_into())?)
+    Ok(pool.get()?.query_row(&sql, [], |row| row.try_into())?)
 }
 
 pub fn wal_checkpoint_complete(busy: i64, log_frames: i64, checkpointed_frames: i64) -> bool {
@@ -1446,38 +1445,41 @@ pub fn maybe_checkpoint_wal_by_size(
     if threshold_bytes == 0 {
         return Ok(None);
     }
-    let wal_path = sqlite_sidecar_path(db_path, "wal");
-    match std::fs::metadata(&wal_path) {
+    match std::fs::metadata(sqlite_sidecar_path(db_path, "wal")) {
         Ok(metadata) if metadata.len() < threshold_bytes => return Ok(None),
         Ok(_) => {}
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(error.into()),
     }
-    let passive = db_wal_checkpoint(pool, "passive")?;
-    if wal_checkpoint_complete(passive.0, passive.1, passive.2) {
-        truncate_idle_wal(&*pool.get()?)?;
+    let (mut busy, mut log, mut done) = db_wal_checkpoint(pool, "passive")?;
+    // Catch up with concurrent writes in bounded passive passes. Stop on a pinned reader.
+    for _ in 0..3 {
+        if !wal_checkpoint_complete(busy, log, done) || !truncate_or_catch_up(&*pool.get()?)? {
+            break;
+        }
+        (busy, log, done) = db_wal_checkpoint(pool, "passive")?;
     }
-    Ok(Some(passive))
+    Ok(Some((busy, log, done)))
 }
 
-fn truncate_idle_wal(conn: &rusqlite::Connection) -> Result<()> {
+/// Attempt truncation only when idle. Return true if a new tail needs passive copying.
+fn truncate_or_catch_up(conn: &rusqlite::Connection) -> Result<bool> {
     // PASSIVE reports its starting frame count. Avoid copying writes that
     // arrived during the checkpoint under TRUNCATE's exclusive writer lock.
     let (busy, frames, copied) =
         conn.query_row("PRAGMA wal_checkpoint(NOOP)", [], |r| r.try_into())?;
     if !wal_checkpoint_complete(busy, frames, copied) {
-        return Ok(());
+        return Ok(busy == 0);
     }
     let timeout: i64 = conn.query_row("PRAGMA busy_timeout", [], |r| r.get(0))?;
     conn.busy_timeout(std::time::Duration::ZERO)?;
-    let busy = conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| {
-        r.get::<_, i64>(0)
-    });
+    let busy: rusqlite::Result<i64> =
+        conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| r.get(0));
     conn.pragma_update(None, "busy_timeout", timeout)?;
     if busy? != 0 {
         tracing::debug!("WAL truncate deferred while database is busy");
     }
-    Ok(())
+    Ok(false)
 }
 
 pub fn checkpoint_wal_and_incremental_vacuum(pool: &DbPool, config: &StorageConfig) -> Result<()> {
