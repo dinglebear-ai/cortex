@@ -13,8 +13,8 @@ use super::pool::DbPool;
 pub const FORWARD_RECEIPT_REPLAY_HORIZON_DAYS: u32 = 7;
 
 /// Bound forwarding ledgers and remove receipts whose canonical evidence no
-/// longer exists. Agents keep unacknowledged records in their durable spool;
-/// after this horizon a retry is intentionally ingested as new evidence.
+/// longer exists. After this horizon, shared transcript replays can still
+/// match retained canonical logs even though the receipt has expired.
 pub fn purge_forward_receipts(pool: &DbPool, chunk_size: usize) -> Result<usize> {
     let cutoff = Timestamp::now()
         .checked_sub(SignedDuration::from_hours(

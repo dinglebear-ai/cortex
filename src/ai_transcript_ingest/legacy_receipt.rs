@@ -479,44 +479,51 @@ fn insert_envelopes_with_identity(
             continue;
         }
 
-        let entries = [to_log_batch_entry(
-            envelope.clone(),
-            display_identity,
-            &peer,
-        )];
-        let ids = db::insert_logs_batch_in_tx(&tx, &entries)?;
-        let log_id = ids
-            .into_iter()
-            .next()
-            .expect("one transcript envelope must insert one log row");
-        let entry = &entries[0];
-        if entry.ai_tool.as_deref() == Some("codex") {
-            let events = crate::scanner::skill_events::extract_codex_skill_events_with_kind(
-                &entry.message,
-                envelope.event_kind.as_deref(),
-            )
-            .into_iter()
-            .map(|event| db::SkillEventInsert {
+        let entry = to_log_batch_entry(envelope.clone(), display_identity, &peer);
+        let (log_id, disposition) =
+            match replay::retained_log(&tx, &envelope, &entry, receipt_namespace, shared_bearer)? {
+                Some((_, true)) => {
+                    receipts.push(AiTranscriptReceipt {
+                        source_record_id: envelope.source_record_id,
+                        disposition: ReceiptDisposition::Duplicate,
+                    });
+                    continue;
+                }
+                Some((id, false)) => (id, ReceiptDisposition::Duplicate),
+                None => {
+                    let ids = db::insert_logs_batch_in_tx(&tx, &[&entry])?;
+                    (ids[0], ReceiptDisposition::Accepted)
+                }
+            };
+        if disposition == ReceiptDisposition::Accepted {
+            if entry.ai_tool.as_deref() == Some("codex") {
+                let events = crate::scanner::skill_events::extract_codex_skill_events_with_kind(
+                    &entry.message,
+                    envelope.event_kind.as_deref(),
+                )
+                .into_iter()
+                .map(|event| db::SkillEventInsert {
+                    log_id,
+                    ai_tool: "codex".to_string(),
+                    ai_project: entry.ai_project.clone(),
+                    ai_session_id: entry.ai_session_id.clone(),
+                    hostname: entry.hostname.clone(),
+                    timestamp: entry.timestamp.clone(),
+                    event,
+                })
+                .collect::<Vec<_>>();
+                db::insert_skill_events_in_tx(&tx, &events)?;
+            }
+            let context = ForwardedEventContext {
                 log_id,
-                ai_tool: "codex".to_string(),
+                ai_tool: entry.ai_tool.clone().unwrap_or_default(),
                 ai_project: entry.ai_project.clone(),
                 ai_session_id: entry.ai_session_id.clone(),
                 hostname: entry.hostname.clone(),
                 timestamp: entry.timestamp.clone(),
-                event,
-            })
-            .collect::<Vec<_>>();
-            db::insert_skill_events_in_tx(&tx, &events)?;
+            };
+            insert_forwarded_events_in_tx(&tx, &envelope, &context)?;
         }
-        let context = ForwardedEventContext {
-            log_id,
-            ai_tool: entry.ai_tool.clone().unwrap_or_default(),
-            ai_project: entry.ai_project.clone(),
-            ai_session_id: entry.ai_session_id.clone(),
-            hostname: entry.hostname.clone(),
-            timestamp: entry.timestamp.clone(),
-        };
-        insert_forwarded_events_in_tx(&tx, &envelope, &context)?;
         tx.execute(
             "INSERT INTO ai_transcript_forward_receipts
                 (source_record_id, envelope_version, log_id, provider,
@@ -537,7 +544,7 @@ fn insert_envelopes_with_identity(
         )?;
         receipts.push(AiTranscriptReceipt {
             source_record_id: envelope.source_record_id,
-            disposition: ReceiptDisposition::Accepted,
+            disposition,
         });
     }
     tx.commit()?;

@@ -3158,3 +3158,42 @@ fn revision_two_completed_source_replays_missing_normal_rows_with_bounded_turns(
         .unwrap();
     assert_eq!(recovered, 1);
 }
+
+#[test]
+fn historical_replay_after_pruning_keeps_distinct_codex_lines() {
+    let (pool, dir) = test_pool();
+    let file = dir.path().join("rollout.jsonl");
+    let line = concat!(
+        r#"{"timestamp":"2025-01-02T03:04:05Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"again"}]}}"#,
+        "\n"
+    );
+    std::fs::write(&file, line).unwrap();
+    assert_eq!(
+        index_file(&pool, &file, "codex_session").unwrap().ingested,
+        1
+    );
+    std::fs::remove_file(&file).unwrap();
+    let pruned = prune_checkpoints(
+        &pool,
+        &PruneCheckpointsOptions {
+            missing_only: true,
+            dry_run: false,
+            limit: None,
+        },
+    )
+    .unwrap();
+    assert_eq!(pruned.pruned, 1);
+
+    std::fs::write(&file, line.repeat(2)).unwrap();
+    let replay = index_file(&pool, &file, "codex_session").unwrap();
+    assert_eq!((replay.ingested, replay.skipped_dupes), (1, 1));
+    let conn = pool.get().unwrap();
+    for table in ["logs", "transcript_import_records"] {
+        let count: i64 = conn
+            .query_row(&format!("SELECT count(*) FROM {table}"), [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(count, 2);
+    }
+}
