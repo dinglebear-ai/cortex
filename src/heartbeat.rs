@@ -633,96 +633,32 @@ fn unauthorized() -> axum::response::Response {
 /// `Retry-After` sent with the `storage_unavailable` 503.
 const HEARTBEAT_BUSY_RETRY_AFTER_SECONDS: &str = "1";
 
-/// Backoff between heartbeat write-connection attempts; its length fixes the
-/// attempt count at [`HEARTBEAT_ACQUIRE_ATTEMPTS`].
-const HEARTBEAT_ACQUIRE_BACKOFF: [Duration; 2] =
-    [Duration::from_millis(50), Duration::from_millis(150)];
-
-const HEARTBEAT_ACQUIRE_ATTEMPTS: usize = HEARTBEAT_ACQUIRE_BACKOFF.len() + 1;
-
-/// Ceiling on any single acquisition attempt.
-///
-/// The pool's own `connection_timeout` (6s in production) is the total budget
-/// a heartbeat used to spend on one attempt. Capping each attempt at a third
-/// of that keeps three attempts plus backoff at roughly the same wall clock,
-/// so the retry buys extra chances rather than extra latency. Pools configured
-/// with a shorter timeout than the cap keep their own, tighter per-attempt
-/// budget (their total still spans three attempts plus backoff).
-const HEARTBEAT_ACQUIRE_ATTEMPT_TIMEOUT: Duration = Duration::from_secs(2);
-
 /// Split so write-path contention can be answered honestly instead of being
 /// flattened into a generic 500.
 #[derive(Debug, thiserror::Error)]
 enum HeartbeatIngestError {
     /// Neither the write lock nor a pooled connection came free within the
-    /// bounded retry budget.
-    #[error("heartbeat write path unavailable after {attempts} attempts: {detail}")]
-    PoolBusy { attempts: usize, detail: String },
+    /// bounded wait.
+    #[error("heartbeat write path unavailable after {timeout:?}: {detail}")]
+    PoolBusy { timeout: Duration, detail: String },
     #[error(transparent)]
     Internal(#[from] anyhow::Error),
 }
 
-/// Acquire the write lock and then a connection for a heartbeat write, retrying
-/// a bounded number of times with backoff.
-///
-/// Lock first, connection second — `db::write_conn`'s ordering, and for its
-/// reason: a heartbeat queued on the write lock must not be sitting on a pooled
-/// connection while it waits. Both waits are bounded here, because a heartbeat
-/// is a request-scoped writer that has to answer 503 rather than queue behind an
-/// arbitrarily long write (the 2026-08-24 orphan sweep held the lock 15m25s).
-/// `db::try_write_conn_for` drops the guard before returning, so the backoff
-/// sleep below never happens while holding the lock.
-///
-/// Every ingest-side writer shares the connections reserved outside the service
-/// layer's read semaphore (see `app::services::read_permits_for_pool`), and
-/// contention on either resource is usually transient — the hourly retention
-/// purge releases lock and connection between chunks, so both free repeatedly
-/// within a single request's budget. One un-retried attempt turns that
-/// transient loss into a dropped heartbeat; three attempts ride it out.
-///
-/// Only the acquisition retries. Once the pair is in hand the transaction runs
-/// exactly once, so constraint and serialization failures still fail fast.
+/// Keep one place in the writer queue. Rejoining every two seconds lets
+/// later requests repeatedly overtake an older heartbeat under sustained load.
 fn acquire_write_conn(pool: &DbPool) -> Result<crate::db::WriteConn, HeartbeatIngestError> {
-    let attempt_timeout = pool
-        .connection_timeout()
-        .min(HEARTBEAT_ACQUIRE_ATTEMPT_TIMEOUT);
-    let mut attempt = 0usize;
-    loop {
-        let detail = match crate::db::try_write_conn_for(pool, attempt_timeout) {
-            Ok(conn) => {
-                if attempt > 0 {
-                    tracing::warn!(
-                        attempt = attempt + 1,
-                        "heartbeat write path acquired after retry"
-                    );
-                }
-                return Ok(conn);
-            }
-            Err(crate::db::WriteConnBusy::Lock) => {
-                format!("write lock still held after {attempt_timeout:?}")
-            }
-            Err(crate::db::WriteConnBusy::Pool(error)) => error.to_string(),
+    // Preserve the old three waits (each capped at 2s) plus 200ms of backoff.
+    let timeout =
+        pool.connection_timeout().min(Duration::from_secs(2)) * 3 + Duration::from_millis(200);
+    crate::db::try_write_conn_for(pool, timeout).map_err(|busy| {
+        let detail = match busy {
+            crate::db::WriteConnBusy::Lock => "write lock still held".to_owned(),
+            crate::db::WriteConnBusy::Pool(error) => error.to_string(),
         };
-        let Some(backoff) = HEARTBEAT_ACQUIRE_BACKOFF.get(attempt) else {
-            tracing::error!(
-                detail = %detail,
-                attempts = HEARTBEAT_ACQUIRE_ATTEMPTS,
-                "heartbeat write path unavailable; reporting busy"
-            );
-            return Err(HeartbeatIngestError::PoolBusy {
-                attempts: HEARTBEAT_ACQUIRE_ATTEMPTS,
-                detail,
-            });
-        };
-        tracing::warn!(
-            detail = %detail,
-            attempt = attempt + 1,
-            retry_delay_ms = backoff.as_millis(),
-            "heartbeat write path unavailable; retrying"
-        );
-        std::thread::sleep(*backoff);
-        attempt += 1;
-    }
+        tracing::error!(%detail, ?timeout, "heartbeat write path unavailable; reporting busy");
+        HeartbeatIngestError::PoolBusy { timeout, detail }
+    })
 }
 
 fn insert_heartbeat(
@@ -730,7 +666,7 @@ fn insert_heartbeat(
     request: HeartbeatRequest,
     source_ip: &str,
 ) -> Result<HeartbeatIngestResponse, HeartbeatIngestError> {
-    // Stamped before the (possibly retried) acquisition so `received_at`
+    // Stamped before acquisition so `received_at`
     // stays the arrival time, not the time the writer slot came free.
     let received_at = format!("{:.0}", jiff::Timestamp::now());
     let mut conn = acquire_write_conn(pool)?;
