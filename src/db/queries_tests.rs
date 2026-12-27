@@ -2977,6 +2977,41 @@ fn stale_check_detects_new_ai_row() {
 }
 
 #[test]
+fn appended_session_matches_full_refresh_across_title_and_path_changes() {
+    let (pool, _dir) = test_pool();
+    let mut event = make_ai_entry("2026-01-01T00:00:00Z", "host", "codex", "/p", "s", "first");
+    event.metadata_json = Some(r#"{"session":{"title":"First","title_provenance":"user"}}"#.into());
+    event.ai_transcript_path = None;
+    insert_logs_batch(&pool, std::slice::from_ref(&event)).unwrap();
+    refresh_ai_session_rollup_if_stale(&pool).unwrap();
+
+    for (message, path, metadata) in [
+        ("untitled", Some("z"), None),
+        ("renamed", Some("a"), Some(r#"{"source":{"title":"New"}}"#)),
+        ("last", None, None),
+    ] {
+        event.message = message.into();
+        event.ai_transcript_path = path.map(String::from);
+        event.metadata_json = metadata.map(String::from);
+        insert_logs_batch(&pool, std::slice::from_ref(&event)).unwrap();
+        refresh_ai_session_rollup_if_stale(&pool).unwrap();
+        let read = || -> (String, String, Option<String>, i64) {
+            let conn = pool.get().unwrap();
+            conn.query_row(
+                "SELECT ai_transcript_path, title, title_provenance, event_count
+                 FROM ai_session_rollup",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )
+            .unwrap()
+        };
+        let incremental = read();
+        refresh_ai_session_rollup(&pool).unwrap();
+        assert_eq!(incremental, read());
+    }
+}
+
+#[test]
 fn stale_check_only_replaces_changed_sessions_and_rebuilds_after_retention() {
     let (pool, _dir) = test_pool();
     seed_ai_sessions(&pool);

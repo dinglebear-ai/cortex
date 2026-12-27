@@ -210,6 +210,41 @@ fn maybe_checkpoint_wal_by_size_runs_when_wal_exceeds_threshold() {
 }
 
 #[test]
+fn threshold_truncate_yields_to_reader_and_restores_pool_timeout() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("wal-reader.db");
+    let mut config = test_storage_config(path.clone());
+    config.pool_size = 2;
+    config.wal_mode = true;
+    let pool = init_pool(&config).unwrap();
+    let reader = pool.get().unwrap();
+    reader
+        .execute_batch("CREATE TABLE probe(id INTEGER); BEGIN; SELECT * FROM probe;")
+        .unwrap();
+    let timeout = || {
+        pool.get()
+            .unwrap()
+            .query_row("PRAGMA busy_timeout", [], |row| row.get::<_, i64>(0))
+            .unwrap()
+    };
+    let original = timeout();
+    let started = std::time::Instant::now();
+    let (_, frames, copied) = maybe_checkpoint_wal_by_size(&pool, &path, 1)
+        .unwrap()
+        .unwrap();
+    assert!(started.elapsed() < std::time::Duration::from_secs(2));
+    assert!(frames > 0 && frames == copied);
+    assert_eq!(timeout(), original);
+    assert!(sqlite_sidecar_path(&path, "wal").metadata().unwrap().len() > 0);
+    reader.execute_batch("COMMIT").unwrap();
+    maybe_checkpoint_wal_by_size(&pool, &path, 1).unwrap();
+    assert_eq!(
+        sqlite_sidecar_path(&path, "wal").metadata().unwrap().len(),
+        0
+    );
+}
+
+#[test]
 fn threshold_maintenance_truncates_a_fully_checkpointed_wal() {
     let dir = tempfile::tempdir().unwrap();
     let db_path = dir.path().join("wal-truncate.db");
