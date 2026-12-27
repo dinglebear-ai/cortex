@@ -51,7 +51,11 @@ pub async fn run_docker_forwarder(
     hostname: &str,
     sender: Arc<SyslogSender>,
 ) -> Result<()> {
-    let docker = connect(docker_url).context("connect to Docker")?;
+    let docker = connect(docker_url)
+        .context("connect to Docker")?
+        .negotiate_version()
+        .await
+        .context("negotiate Docker API version")?;
     docker.ping().await.context("Docker ping")?;
     tracing::info!(docker_url, "docker forwarder connected");
 
