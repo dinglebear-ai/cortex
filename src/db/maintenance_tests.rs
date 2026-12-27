@@ -210,6 +210,32 @@ fn maybe_checkpoint_wal_by_size_runs_when_wal_exceeds_threshold() {
 }
 
 #[test]
+fn threshold_truncate_defers_new_frames_until_the_next_passive_checkpoint() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("wal-writer.db");
+    let mut config = test_storage_config(path.clone());
+    config.pool_size = 2;
+    config.wal_mode = true;
+    let pool = init_pool(&config)?;
+    let writer = pool.get()?;
+    writer.execute_batch("CREATE TABLE probe(id INTEGER)")?;
+    let (busy, frames, copied) = db_wal_checkpoint(&pool, "passive")?;
+    assert!(wal_checkpoint_complete(busy, frames, copied));
+
+    writer.execute_batch("INSERT INTO probe VALUES (1)")?;
+    truncate_idle_wal(&*pool.get()?)?;
+    let wal = sqlite_sidecar_path(&path, "wal");
+    assert!(wal.metadata()?.len() > 0);
+    maybe_checkpoint_wal_by_size(&pool, &path, 1)?;
+    assert_eq!(wal.metadata()?.len(), 0);
+    assert_eq!(
+        writer.query_row("SELECT id FROM probe", [], |r| r.get::<_, i64>(0))?,
+        1
+    );
+    Ok(())
+}
+
+#[test]
 fn threshold_truncate_yields_to_reader_and_restores_pool_timeout() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("wal-reader.db");
