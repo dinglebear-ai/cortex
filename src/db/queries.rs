@@ -1291,43 +1291,33 @@ pub fn timeline_rollup_status(pool: &DbPool) -> Result<TimelineRollupStatus> {
 /// upsert-ADDS into the per-hour buckets, then advances the watermark. This is
 /// self-maintainable for adds because the rollup holds only `COUNT(*)` (no
 /// MIN/MAX): a new high-id row with an old timestamp correctly adds to its old
-/// bucket. The `id <= new_max` upper bound is captured inside the same IMMEDIATE
-/// transaction as the aggregate, so a row inserted mid-refresh is neither
-/// double-counted now nor skipped next tick.
-///
-/// `app_name` is normalized to `COALESCE(app_name,'')` to match the NOT NULL PK
-/// column — without this, null-app rows would never hit the ON CONFLICT path and
-/// would duplicate every tick.
-///
-/// Per cadence this touches only the rows ingested since the last tick
-/// (milliseconds), unlike the AI rollup's full re-aggregation, so a single short
-/// IMMEDIATE write is correct and simpler than the staging+swap dance.
-///
-/// Returns the number of source `logs` rows folded in this tick (0 when the
-/// watermark was already current — the common idle-tick case).
+/// bucket. Freeze the end of this tick so continuous ingest cannot extend it.
+/// Commit each page and its watermark together, releasing writer admission
+/// between pages so catch-up after downtime cannot starve heartbeats.
 pub fn refresh_timeline_rollup(pool: &DbPool) -> Result<usize> {
-    let mut conn = pool.get()?;
-    let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-    let old_max: i64 = tx.query_row(
-        "SELECT source_max_id FROM timeline_hourly_meta WHERE id = 1",
-        [],
-        |r| r.get(0),
-    )?;
-    let new_max: i64 = tx.query_row("SELECT COALESCE(MAX(id), 0) FROM logs", [], |r| r.get(0))?;
-    if new_max <= old_max {
-        // Watermark already current; nothing new to fold. (Deletes are handled
-        // out-of-band by the retention prune, not here.)
-        tx.commit()?;
-        return Ok(0);
-    }
-    let folded: i64 = tx.query_row(
-        "SELECT COUNT(*) FROM logs WHERE id > ?1 AND id <= ?2",
-        params![old_max, new_max],
-        |r| r.get(0),
-    )?;
-    tx.execute(
-        &format!(
-            "INSERT INTO timeline_hourly (bucket, hostname, app_name, severity, event_count)
+    let end: i64 = pool
+        .get()?
+        .query_row("SELECT COALESCE(MAX(id), 0) FROM logs", [], |r| r.get(0))?;
+    let mut total = 0;
+    loop {
+        let mut conn = crate::db::write_conn(pool)?;
+        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let old_max: i64 = tx.query_row(
+            "SELECT source_max_id FROM timeline_hourly_meta WHERE id = 1",
+            [],
+            |r| r.get(0),
+        )?;
+        let (new_max, folded): (Option<i64>, i64) = tx.query_row(
+            "SELECT MAX(id), COUNT(*) FROM (
+                SELECT id FROM logs WHERE id > ?1 AND id <= ?2 ORDER BY id LIMIT 1000
+            )",
+            params![old_max, end],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        let Some(new_max) = new_max else { break };
+        tx.execute(
+            &format!(
+                "INSERT INTO timeline_hourly (bucket, hostname, app_name, severity, event_count)
              SELECT strftime('{TIMELINE_HOUR_FMT}', timestamp) AS bucket,
                     hostname,
                     COALESCE(app_name, '') AS app_name,
@@ -1338,18 +1328,23 @@ pub fn refresh_timeline_rollup(pool: &DbPool) -> Result<usize> {
              GROUP BY bucket, hostname, app_name, severity
              ON CONFLICT(bucket, hostname, app_name, severity)
                  DO UPDATE SET event_count = event_count + excluded.event_count"
-        ),
-        params![old_max, new_max],
-    )?;
-    tx.execute(
-        "UPDATE timeline_hourly_meta
+            ),
+            params![old_max, new_max],
+        )?;
+        tx.execute(
+            "UPDATE timeline_hourly_meta
             SET refreshed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
                 source_max_id = ?1
           WHERE id = 1",
-        [new_max],
-    )?;
-    tx.commit()?;
-    Ok(folded as usize)
+            [new_max],
+        )?;
+        tx.commit()?;
+        total += folded as usize;
+        if new_max == end {
+            break;
+        }
+    }
+    Ok(total)
 }
 
 /// Prune `timeline_hourly` buckets that are entirely older than the oldest

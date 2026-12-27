@@ -1197,6 +1197,40 @@ fn timeline_rollup_matches_live_for_hour_unbounded() {
 }
 
 #[test]
+fn timeline_rollup_resumes_after_an_interrupted_page_without_double_counting() {
+    let (pool, _d) = test_pool();
+    let row = entry("2026-03-01T00:10:00Z", "h1", "info", None, "a");
+    insert_logs_batch(&pool, &vec![row; 1001]).unwrap();
+    pool.get()
+        .unwrap()
+        .execute_batch(
+            "CREATE TRIGGER interrupt_page BEFORE UPDATE ON timeline_hourly_meta
+         WHEN NEW.source_max_id > 1000 BEGIN SELECT RAISE(ABORT, 'interrupt'); END;",
+        )
+        .unwrap();
+    assert!(
+        refresh_timeline_rollup(&pool)
+            .unwrap_err()
+            .to_string()
+            .contains("interrupt")
+    );
+    assert_eq!(timeline_rollup_status(&pool).unwrap().source_max_id, 1000);
+    pool.get()
+        .unwrap()
+        .execute_batch("DROP TRIGGER interrupt_page")
+        .unwrap();
+    assert_eq!(refresh_timeline_rollup(&pool).unwrap(), 1);
+    let count: i64 = pool
+        .get()
+        .unwrap()
+        .query_row("SELECT SUM(event_count) FROM timeline_hourly", [], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    assert_eq!(count, 1001);
+}
+
+#[test]
 fn timeline_rollup_incremental_add_does_not_double_count() {
     let (pool, _d) = test_pool();
     insert_logs_batch(
