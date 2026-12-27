@@ -18,10 +18,12 @@ use crate::syslog_forward_ingest::{
     SyslogForwardGap, SyslogForwardRecord, SyslogForwardRequest, SyslogForwardResponse,
 };
 
-pub(super) const MAX_SOURCE_SPOOL_RECORDS: usize = 1_024;
-pub(super) const MAX_SOURCE_SPOOL_BYTES: usize = 1024 * 1024;
 pub(super) const MAX_SPOOL_RECORDS: usize = 4_096;
 pub(super) const MAX_SPOOL_BYTES: usize = 4 * 1024 * 1024;
+// Let one container absorb a startup burst while leaving a quarter of the
+// existing spool budget for other sources.
+pub(super) const MAX_SOURCE_SPOOL_RECORDS: usize = MAX_SPOOL_RECORDS * 3 / 4;
+pub(super) const MAX_SOURCE_SPOOL_BYTES: usize = MAX_SPOOL_BYTES * 3 / 4;
 pub(super) const MAX_SPOOL_GAPS: usize = 512;
 pub(super) const MAX_SPOOL_AGE_SECS: i64 = 86_400;
 const MAX_BATCH_RECORDS: usize = 100;
