@@ -88,6 +88,10 @@ pub(super) fn retained_log(
             }
             metadata["source_record_id"] = serde_json::json!(envelope.source_record_id);
             metadata["source"]["source_epoch"] = serde_json::json!(source.source_epoch);
+            // Supplemental titles can change independently of the source line,
+            // just as in envelope_fingerprint.
+            metadata["source"]["title"] = serde_json::json!(source.title);
+            metadata["source"]["title_provenance"] = serde_json::json!(source.title_provenance);
             if Some(metadata)
                 == entry
                     .metadata_json

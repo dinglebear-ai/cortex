@@ -768,6 +768,8 @@ fn historical_replay_after_shared_receipt_expiry_rebinds_the_retained_log() {
             .disposition,
         ReceiptDisposition::Accepted
     );
+    record["envelope"]["source"]["title"] = json!("Renamed session");
+    record["envelope"]["source"]["title_provenance"] = json!("codex_state");
     record["envelope"]["mcp_events"] = json!([{
         "call_id": format!("sha256:{}", "3".repeat(64)),
         "tool_name": "mcp__labby__search", "event_kind": "call"
