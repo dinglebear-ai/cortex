@@ -256,7 +256,7 @@ pub(crate) fn try_write_conn_for(
     }
 }
 
-pub const KNOWN_SCHEMA_VERSION: i64 = 64;
+pub const KNOWN_SCHEMA_VERSION: i64 = 65;
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct SchemaVersionInfo {
@@ -3661,6 +3661,15 @@ pub fn init_pool(config: &StorageConfig) -> Result<DbPool> {
             super::agent_observatory::reconcile_existing_run_traces(&tx)?;
         }
         tx.execute("INSERT INTO schema_migrations(version) VALUES(64)", [])?;
+        tx.commit()?;
+    }
+
+    if !migration_applied(&conn, 65)? {
+        let tx = conn.transaction()?;
+        if table_exists(&tx, "ai_transcript_forward_receipts")? {
+            tx.execute_batch(include_str!("transcript_receipts_65.sql"))?;
+        }
+        tx.execute("INSERT INTO schema_migrations(version) VALUES(65)", [])?;
         tx.commit()?;
     }
 

@@ -1735,7 +1735,33 @@ fn flush_chunk(
 
     let mut conn = crate::db::write_conn(pool)?;
     let tx = conn.transaction()?;
-    let claimed = checkpoint::claim_imports_in_tx(&tx, source_id, imports)?;
+    let mut claimed = checkpoint::claim_imports_in_tx(&tx, source_id, imports)?;
+    // Pruning a missing source drops its import keys but retains the logs.
+    // Keep the restored claim even when the original row is still present.
+    {
+        let mut existing = tx.prepare_cached(
+            "SELECT EXISTS(SELECT 1 FROM logs
+             WHERE hostname = ?1 AND timestamp = ?2 AND ai_tool = ?3
+               AND ai_session_id IS ?4 AND ai_transcript_path = ?5 AND message = ?6
+               AND json_valid(metadata_json) AND json_extract(metadata_json, '$.record_key') = ?7)",
+        )?;
+        for ((claim, entry), key) in claimed.iter_mut().zip(batch.iter()).zip(imports.iter()) {
+            if *claim {
+                *claim = !existing.query_row(
+                    rusqlite::params![
+                        entry.hostname,
+                        entry.timestamp,
+                        entry.ai_tool,
+                        entry.ai_session_id,
+                        entry.ai_transcript_path,
+                        entry.message,
+                        key
+                    ],
+                    |row| row.get::<_, bool>(0),
+                )?;
+            }
+        }
+    }
     let mut claimed_batch = Vec::with_capacity(batch.len());
     let mut claimed_skill_sources = Vec::with_capacity(skill_sources.len());
     let mut claimed_mcp_sources = Vec::with_capacity(mcp_sources.len());

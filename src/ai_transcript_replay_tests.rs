@@ -629,3 +629,187 @@ async fn check_old_receipt_replay(timestamp_absent: bool) {
         .unwrap();
     assert_eq!(changed.status(), StatusCode::CONFLICT);
 }
+
+#[test]
+fn historical_replay_after_file_replacement_requires_identical_evidence() {
+    let dir = tempfile::tempdir().unwrap();
+    let pool = db::init_pool(&StorageConfig::for_test(dir.path().join("test.db"))).unwrap();
+    let send = |record: Value, principal: &str| {
+        insert_envelopes_with_receipts(
+            &pool,
+            vec![serde_json::from_value(record).unwrap()],
+            principal.to_owned(),
+            SocketAddr::from(([127, 0, 0, 1], 41000)),
+        )
+        .unwrap()
+        .remove(0)
+    };
+    let mut original = sample_record();
+    original["envelope"]["source"]["provider"] = "codex".into();
+    assert_eq!(
+        send(original.clone(), "first").disposition,
+        ReceiptDisposition::Accepted
+    );
+    let mut replay = original.clone();
+    let id = format!("sha256:{}", "1".repeat(64));
+    replay["envelope"]["source_record_id"] = id.clone().into();
+    replay["envelope"]["source"]["source_epoch"] = format!("sha256:{}", "2".repeat(64)).into();
+    for _ in 0..2 {
+        let receipt = send(replay.clone(), "first");
+        assert_eq!(receipt.source_record_id, id);
+        assert_eq!(receipt.disposition, ReceiptDisposition::Duplicate);
+    }
+    let mut conflict = replay.clone();
+    conflict["envelope"]["message"] = "conflicting replacement".into();
+    assert!(
+        insert_envelopes_with_receipts(
+            &pool,
+            vec![serde_json::from_value(conflict).unwrap()],
+            "first".to_owned(),
+            SocketAddr::from(([127, 0, 0, 1], 41000)),
+        )
+        .unwrap_err()
+        .is::<IdempotencyConflict>()
+    );
+    assert_eq!(
+        send(original, "first").disposition,
+        ReceiptDisposition::Duplicate
+    );
+    pool.get()
+        .unwrap()
+        .execute(
+            "DELETE FROM ai_transcript_forward_receipts WHERE envelope_record_id IS NULL",
+            [],
+        )
+        .unwrap();
+    let mut third = replay.clone();
+    third["envelope"]["source_record_id"] = format!("sha256:{}", "5".repeat(64)).into();
+    third["envelope"]["source"]["source_epoch"] = format!("sha256:{}", "6".repeat(64)).into();
+    assert_eq!(
+        send(third, "first").disposition,
+        ReceiptDisposition::Duplicate
+    );
+    assert_eq!(
+        send(replay.clone(), "second").disposition,
+        ReceiptDisposition::Accepted
+    );
+    for (index, (field, value)) in [
+        ("/envelope/timestamp", "2026-07-10T00:00:00Z".to_owned()),
+        ("/envelope/source/provider", "claude".to_owned()),
+        (
+            "/envelope/source/source_revision",
+            format!("sha256:{}", "3".repeat(64)),
+        ),
+        ("/envelope/message", "changed".to_owned()),
+        ("/envelope/hostname", "other".to_owned()),
+        ("/envelope/ai_session_id", "other-session".to_owned()),
+        (
+            "/envelope/source/locator",
+            format!("sha256:{}", "4".repeat(64)),
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut distinct = replay.clone();
+        distinct["envelope"]["source_record_id"] = format!("sha256:{:064x}", index + 10).into();
+        *distinct.pointer_mut(field).unwrap() = value.into();
+        assert_eq!(
+            send(distinct, "first").disposition,
+            ReceiptDisposition::Accepted,
+            "{field}"
+        );
+    }
+    let conn = pool.get().unwrap();
+    let logs: i64 = conn
+        .query_row("SELECT count(*) FROM logs", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(logs, 9);
+}
+
+#[test]
+fn historical_replay_after_shared_receipt_expiry_rebinds_the_retained_log() {
+    let dir = tempfile::tempdir().unwrap();
+    let pool = db::init_pool(&StorageConfig::for_test(dir.path().join("test.db"))).unwrap();
+    let send = |record: &Value, principal| {
+        insert_envelopes_with_principal(
+            &pool,
+            vec![serde_json::from_value(record.clone()).unwrap()],
+            principal,
+            SocketAddr::from(([127, 0, 0, 1], 41000)),
+        )
+        .map(|mut receipts| receipts.remove(0))
+    };
+    let mut record = sample_record();
+    record["envelope"]["source"]["provider"] = "codex".into();
+    record["envelope"]["event_kind"] = json!("codex_skill_read");
+    record["envelope"]["message"] = json!(r#"{"cortex_skill_read":"review"}"#);
+    let shared = ForwardingPrincipal::SharedBearer;
+    assert_eq!(
+        send(&record, shared.clone()).unwrap().disposition,
+        ReceiptDisposition::Accepted
+    );
+    let conn = rusqlite::Connection::open(dir.path().join("test.db")).unwrap();
+    let original: i64 = conn
+        .query_row("SELECT id FROM logs", [], |row| row.get(0))
+        .unwrap();
+    conn.execute(
+        "UPDATE ai_transcript_forward_receipts SET received_at = datetime('now', '-8 days')",
+        [],
+    )
+    .unwrap();
+    assert_eq!(db::purge_forward_receipts(&pool, 10).unwrap(), 1);
+    let id = format!("sha256:{}", "1".repeat(64));
+    record["envelope"]["source_record_id"] = id.clone().into();
+    record["envelope"]["source"]["source_epoch"] = format!("sha256:{}", "2".repeat(64)).into();
+    assert_eq!(
+        send(&record, ForwardingPrincipal::Named("device".into()))
+            .unwrap()
+            .disposition,
+        ReceiptDisposition::Accepted
+    );
+    record["envelope"]["source"]["title"] = json!("Renamed session");
+    record["envelope"]["source"]["title_provenance"] = json!("codex_state");
+    record["envelope"]["mcp_events"] = json!([{
+        "call_id": format!("sha256:{}", "3".repeat(64)),
+        "tool_name": "mcp__labby__search", "event_kind": "call"
+    }]);
+    conn.execute_batch(
+        "CREATE TRIGGER reject_skill BEFORE INSERT ON ai_skill_events
+         BEGIN SELECT RAISE(ABORT, 'duplicate skill'); END;",
+    )
+    .unwrap();
+    for _ in 0..2 {
+        let receipt = send(&record, shared.clone()).unwrap();
+        assert_eq!(receipt.source_record_id, id);
+        assert_eq!(receipt.disposition, ReceiptDisposition::Duplicate);
+    }
+    assert_eq!(
+        conn.query_row(
+            "SELECT count(*) FROM ai_mcp_events WHERE call_log_id=?1",
+            [original],
+            |r| r.get::<_, i64>(0)
+        )
+        .unwrap(),
+        1
+    );
+    let rebound: i64 = conn
+        .query_row(
+            "SELECT log_id FROM ai_transcript_forward_receipts WHERE source_record_id = ?1",
+            [&id],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(rebound, original);
+    record["envelope"]["message"] = "different".into();
+    assert!(
+        send(&record, shared)
+            .unwrap_err()
+            .is::<IdempotencyConflict>()
+    );
+    assert_eq!(
+        conn.query_row("SELECT count(*) FROM logs", [], |row| row.get::<_, i64>(0))
+            .unwrap(),
+        2
+    );
+}

@@ -479,18 +479,17 @@ fn insert_envelopes_with_identity(
             continue;
         }
 
-        let entries = [to_log_batch_entry(
-            envelope.clone(),
-            display_identity,
-            &peer,
-        )];
-        let ids = db::insert_logs_batch_in_tx(&tx, &entries)?;
-        let log_id = ids
-            .into_iter()
-            .next()
-            .expect("one transcript envelope must insert one log row");
-        let entry = &entries[0];
-        if entry.ai_tool.as_deref() == Some("codex") {
+        let entry = to_log_batch_entry(envelope.clone(), display_identity, &peer);
+        let (log_id, disposition, fingerprint_matched) =
+            match replay::retained_log(&tx, &envelope, &entry, receipt_namespace, shared_bearer)? {
+                Some((id, has_receipt)) => (id, ReceiptDisposition::Duplicate, has_receipt),
+                None => {
+                    let ids = db::insert_logs_batch_in_tx(&tx, &[&entry])?;
+                    (ids[0], ReceiptDisposition::Accepted, false)
+                }
+            };
+        if disposition == ReceiptDisposition::Accepted && entry.ai_tool.as_deref() == Some("codex")
+        {
             let events = crate::scanner::skill_events::extract_codex_skill_events_with_kind(
                 &entry.message,
                 envelope.event_kind.as_deref(),
@@ -508,21 +507,25 @@ fn insert_envelopes_with_identity(
             .collect::<Vec<_>>();
             db::insert_skill_events_in_tx(&tx, &events)?;
         }
-        let context = ForwardedEventContext {
-            log_id,
-            ai_tool: entry.ai_tool.clone().unwrap_or_default(),
-            ai_project: entry.ai_project.clone(),
-            ai_session_id: entry.ai_session_id.clone(),
-            hostname: entry.hostname.clone(),
-            timestamp: entry.timestamp.clone(),
-        };
-        insert_forwarded_events_in_tx(&tx, &envelope, &context)?;
+        // Expired receipts cannot prove which structured events were stored.
+        // Reuse the same idempotent insert as base-envelope enrichment.
+        if !fingerprint_matched {
+            let context = ForwardedEventContext {
+                log_id,
+                ai_tool: entry.ai_tool.clone().unwrap_or_default(),
+                ai_project: entry.ai_project.clone(),
+                ai_session_id: entry.ai_session_id.clone(),
+                hostname: entry.hostname.clone(),
+                timestamp: entry.timestamp.clone(),
+            };
+            insert_forwarded_events_in_tx(&tx, &envelope, &context)?;
+        }
         tx.execute(
             "INSERT INTO ai_transcript_forward_receipts
                 (source_record_id, envelope_version, log_id, provider,
                 source_identity, source_epoch, source_revision,
-                request_fingerprint, received_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8,
+                request_fingerprint, envelope_record_id, received_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9,
                      strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
             rusqlite::params![
                 stored_receipt_key,
@@ -533,11 +536,13 @@ fn insert_envelopes_with_identity(
                 envelope.source.source_epoch,
                 envelope.source.source_revision,
                 request_fingerprint,
+                (!shared_bearer && disposition == ReceiptDisposition::Duplicate)
+                    .then_some(&envelope.source_record_id),
             ],
         )?;
         receipts.push(AiTranscriptReceipt {
             source_record_id: envelope.source_record_id,
-            disposition: ReceiptDisposition::Accepted,
+            disposition,
         });
     }
     tx.commit()?;
