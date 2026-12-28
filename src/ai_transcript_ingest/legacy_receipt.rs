@@ -524,8 +524,8 @@ fn insert_envelopes_with_identity(
             "INSERT INTO ai_transcript_forward_receipts
                 (source_record_id, envelope_version, log_id, provider,
                 source_identity, source_epoch, source_revision,
-                request_fingerprint, received_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8,
+                request_fingerprint, envelope_record_id, received_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9,
                      strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
             rusqlite::params![
                 stored_receipt_key,
@@ -536,6 +536,8 @@ fn insert_envelopes_with_identity(
                 envelope.source.source_epoch,
                 envelope.source.source_revision,
                 request_fingerprint,
+                (!shared_bearer && disposition == ReceiptDisposition::Duplicate)
+                    .then_some(&envelope.source_record_id),
             ],
         )?;
         receipts.push(AiTranscriptReceipt {

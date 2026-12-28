@@ -8,11 +8,12 @@ CREATE TABLE transcript_receipts_new (
    source_epoch TEXT NOT NULL,
    source_revision TEXT NOT NULL,
    received_at TEXT NOT NULL,
-   request_fingerprint TEXT
+   request_fingerprint TEXT,
+   envelope_record_id TEXT
 );
 INSERT INTO transcript_receipts_new
    SELECT source_record_id, envelope_version, log_id, provider, source_identity,
-          source_epoch, source_revision, received_at, request_fingerprint
+          source_epoch, source_revision, received_at, request_fingerprint, NULL
    FROM ai_transcript_forward_receipts;
 DROP TABLE ai_transcript_forward_receipts;
 ALTER TABLE transcript_receipts_new RENAME TO ai_transcript_forward_receipts;

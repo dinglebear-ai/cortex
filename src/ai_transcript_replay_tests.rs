@@ -675,6 +675,20 @@ fn historical_replay_after_file_replacement_requires_identical_evidence() {
         send(original, "first").disposition,
         ReceiptDisposition::Duplicate
     );
+    pool.get()
+        .unwrap()
+        .execute(
+            "DELETE FROM ai_transcript_forward_receipts WHERE envelope_record_id IS NULL",
+            [],
+        )
+        .unwrap();
+    let mut third = replay.clone();
+    third["envelope"]["source_record_id"] = format!("sha256:{}", "5".repeat(64)).into();
+    third["envelope"]["source"]["source_epoch"] = format!("sha256:{}", "6".repeat(64)).into();
+    assert_eq!(
+        send(third, "first").disposition,
+        ReceiptDisposition::Duplicate
+    );
     assert_eq!(
         send(replay.clone(), "second").disposition,
         ReceiptDisposition::Accepted

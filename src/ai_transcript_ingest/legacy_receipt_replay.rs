@@ -32,7 +32,7 @@ pub(super) fn retained_log(
         return Ok(None);
     };
     let mut stmt = tx.prepare_cached(
-        "SELECT l.id, l.metadata_json, r.source_record_id, r.source_epoch, r.request_fingerprint
+        "SELECT l.id, l.metadata_json, r.source_record_id, r.source_epoch, r.request_fingerprint, r.envelope_record_id
          FROM logs l LEFT JOIN ai_transcript_forward_receipts r ON r.log_id = l.id
          WHERE l.timestamp = ?1 AND l.ai_tool = ?2 AND l.hostname = ?3
            AND l.ai_session_id IS ?4 AND l.ai_transcript_path = ?5
@@ -63,7 +63,10 @@ pub(super) fn retained_log(
             if original.source.source_epoch == source.source_epoch {
                 continue;
             }
-            // A renewed shared receipt may have a newer ID than the log.
+            // A named replacement has its own envelope ID behind the namespaced
+            // key. The log still carries the ID of the first generation.
+            let replacement: Option<String> = row.get(5)?;
+            let id = replacement.as_deref().unwrap_or(id);
             original.source_record_id = if shared_bearer {
                 key
             } else if receipt_key(namespace, id, false) == key {
