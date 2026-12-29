@@ -256,7 +256,7 @@ pub(crate) fn try_write_conn_for(
     }
 }
 
-pub const KNOWN_SCHEMA_VERSION: i64 = 65;
+pub const KNOWN_SCHEMA_VERSION: i64 = 66;
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct SchemaVersionInfo {
@@ -3673,6 +3673,8 @@ pub fn init_pool(config: &StorageConfig) -> Result<DbPool> {
         tx.commit()?;
     }
 
+    super::session_rollup::apply_migration_66(&mut conn)?;
+
     // Recreate additive expiry coupling after historical dependency repair.
     super::host_attribution::install_lineage_expiry_trigger(&conn)?;
 
@@ -3807,7 +3809,7 @@ pub fn reconcile_interrupted_server_work(pool: &DbPool) -> Result<()> {
     Ok(())
 }
 
-fn table_exists(conn: &Connection, table: &str) -> Result<bool> {
+pub(super) fn table_exists(conn: &Connection, table: &str) -> Result<bool> {
     let count: i64 = conn.query_row(
         "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?1",
         [table],
@@ -3816,7 +3818,7 @@ fn table_exists(conn: &Connection, table: &str) -> Result<bool> {
     Ok(count > 0)
 }
 
-fn migration_applied(conn: &Connection, version: i64) -> rusqlite::Result<bool> {
+pub(super) fn migration_applied(conn: &Connection, version: i64) -> rusqlite::Result<bool> {
     conn.query_row(
         "SELECT COUNT(*) FROM schema_migrations WHERE version = ?1",
         [version],
