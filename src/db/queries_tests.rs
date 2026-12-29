@@ -1,5 +1,9 @@
 use super::*;
 use crate::config::StorageConfig;
+use crate::db::session_rollup::{
+    DIRTY_SESSIONS_PER_PASS, HAS_NEW_AI_ROWS, MAX_IDLE_ROWS, RollupRefresh,
+    refresh_ai_session_rollup, refresh_ai_session_rollup_if_stale,
+};
 use crate::db::{AiRelatedWindow, DbPool, LogBatchEntry, init_pool, insert_logs_batch};
 
 #[path = "queries_attributed_hosts_tests.rs"]
@@ -3012,7 +3016,7 @@ fn appended_session_matches_full_refresh_across_title_and_path_changes() {
 }
 
 #[test]
-fn stale_check_only_replaces_changed_sessions_and_rebuilds_after_retention() {
+fn stale_check_only_replaces_changed_sessions() {
     let (pool, _dir) = test_pool();
     seed_ai_sessions(&pool);
     refresh_ai_session_rollup_if_stale(&pool).unwrap();
@@ -3054,7 +3058,9 @@ fn stale_check_only_replaces_changed_sessions_and_rebuilds_after_retention() {
     assert_eq!(first, "2026-04-01T00:00:00Z");
     assert_eq!(count, 4);
 
-    // New inserts can mask a deletion even when the net row count grows.
+    // A deletion recomputes its own session and leaves the others alone, also
+    // when new inserts make the net row count grow.
+    conn.execute("DELETE FROM touched", []).unwrap();
     conn.execute("DELETE FROM logs WHERE ai_session_id='sess-1'", [])
         .unwrap();
     drop(conn);
@@ -3072,6 +3078,94 @@ fn stale_check_only_replaces_changed_sessions_and_rebuilds_after_retention() {
         )
         .unwrap();
     assert!(missing);
+    let touched: String = conn
+        .query_row("SELECT group_concat(session) FROM touched", [], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    assert_eq!(touched, "sess-0");
+}
+
+#[test]
+fn deletions_across_many_sessions_match_a_full_rebuild() {
+    let (pool, _dir) = test_pool();
+    let sessions = 2 * DIRTY_SESSIONS_PER_PASS + 1;
+    let mut events = vec![];
+    for (n, day) in (0..sessions).flat_map(|n| [1, 2, 3].map(|day| (n, day))) {
+        let mut event = make_ai_entry(
+            &format!("2026-01-0{day}T00:00:00Z"),
+            "host",
+            "codex",
+            "/p",
+            &format!("s{n:04}"),
+            "event",
+        );
+        event.metadata_json = (day == 1)
+            .then(|| r#"{"session":{"title":"Old","title_provenance":"user"}}"#.to_string());
+        events.push(event);
+    }
+    insert_logs_batch(&pool, &events).unwrap();
+    refresh_ai_session_rollup_if_stale(&pool).unwrap();
+
+    // Every session loses its oldest row, which held first_seen and the title.
+    // One of them disappears, and another also gains a row.
+    pool.get()
+        .unwrap()
+        .execute(
+            "DELETE FROM logs WHERE timestamp LIKE '2026-01-01%' OR ai_session_id = 's0007'",
+            [],
+        )
+        .unwrap();
+    insert_logs_batch(
+        &pool,
+        &[make_ai_entry(
+            "2026-01-04T00:00:00Z",
+            "host",
+            "codex",
+            "/p",
+            &format!("s{:04}", sessions - 1),
+            "late",
+        )],
+    )
+    .unwrap();
+    assert_eq!(
+        refresh_ai_session_rollup_if_stale(&pool).unwrap(),
+        RollupRefresh::Refreshed {
+            row_count: sessions as usize - 1
+        }
+    );
+    let read = || -> Vec<(String, String, String, i64, Option<String>)> {
+        let conn = pool.get().unwrap();
+        conn.prepare(
+            "SELECT ai_session_id, first_seen, last_seen, event_count, title
+               FROM ai_session_rollup ORDER BY ai_session_id",
+        )
+        .unwrap()
+        .query_map([], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+        })
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap()
+    };
+    let incremental = read();
+    assert_eq!(
+        incremental[0],
+        (
+            "s0000".into(),
+            "2026-01-02T00:00:00Z".into(),
+            "2026-01-03T00:00:00Z".into(),
+            2,
+            None
+        )
+    );
+    assert_eq!(incremental.last().unwrap().3, 3);
+    refresh_ai_session_rollup(&pool).unwrap();
+    assert_eq!(incremental, read());
+    assert_eq!(
+        refresh_ai_session_rollup_if_stale(&pool).unwrap(),
+        RollupRefresh::Skipped
+    );
 }
 
 #[test]
@@ -3084,7 +3178,7 @@ fn stale_check_detects_deleted_ai_row() {
         RollupRefresh::Skipped
     );
 
-    // Deleting an AI row changes COUNT(*) (and likely MAX(id)) => must refresh.
+    // Deleting an AI row marks its session => must refresh.
     {
         let conn = pool.get().unwrap();
         let deleted = conn
@@ -3121,24 +3215,36 @@ fn stale_check_ignores_non_ai_rows() {
         RollupRefresh::Skipped,
         "non-AI ingest must not trigger a rollup refresh"
     );
+
+    // A long run of plain rows still moves the watermark past them.
+    let row = make_entry("2026-07-01T00:00:02Z", "host0", "info", "plain");
+    insert_logs_batch(&pool, &vec![row; MAX_IDLE_ROWS as usize]).unwrap();
+    assert_eq!(
+        refresh_ai_session_rollup_if_stale(&pool).unwrap(),
+        RollupRefresh::Skipped
+    );
+    let caught_up: bool = pool
+        .get()
+        .unwrap()
+        .query_row(
+            "SELECT source_max_id = (SELECT MAX(id) FROM logs) FROM ai_session_rollup_meta",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert!(caught_up);
 }
 
 #[test]
-fn stale_check_watermark_is_index_only_no_table_scan() {
-    // The watermark fingerprint must be cheap: served from the partial index
-    // idx_logs_ai_project_time (WHERE ai_project IS NOT NULL), NOT a full scan
-    // of `logs`. That index-only cost is the whole reason the dirty-check is
-    // worth running on every cadence tick. Mirrors ai_rows_watermark's query.
+fn stale_check_reads_only_rows_after_the_watermark() {
+    // The staleness check runs on every cadence tick, so it must not walk all
+    // AI rows: only the rowid range after the last refresh.
     let (pool, _dir) = test_pool();
     seed_ai_sessions(&pool);
-    let plan = query_plan(&pool, AI_ROWS_WATERMARK, &[0.into()]);
+    let plan = query_plan(&pool, HAS_NEW_AI_ROWS, &[0.into()]);
     assert!(
-        plan.contains("idx_logs_ai_project_time"),
-        "watermark must use the AI partial index; plan was:\n{plan}"
-    );
-    assert!(
-        !plan.contains("SCAN logs\n") && !plan.ends_with("SCAN logs"),
-        "watermark must not full-scan logs; plan was:\n{plan}"
+        plan.contains("USING INTEGER PRIMARY KEY (rowid>?)"),
+        "watermark must be a rowid range; plan was:\n{plan}"
     );
 }
 
