@@ -1,0 +1,10 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "install-cortex",
+  "description": "Install, configure, and verify Cortex with the guided installer skill and MCP connection.",
+  "author": {
+    "name": "dinglebear-ai"
+  },
+  "repository": "https://github.com/dinglebear-ai/cortex",
+  "license": "MIT"
+}

@@ -178,7 +178,7 @@ fn workflows_default_to_read_only_github_token_permissions() {
         "container publication must not duplicate the shared MCP Registry publisher"
     );
     assert!(
-        registry.contains("mcp-registry-publish.yml@befa67c7b7f976235bf3fbced6ede93293a7f405")
+        registry.contains("mcp-registry-publish.yml@453c5def1705d1abc0c78130488ad986c5c8c9a3")
             && registry.contains("workflow_dispatch:")
             && registry.contains("expected-version:")
             && registry.contains("manifest-path: server.json")

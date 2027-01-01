@@ -12,7 +12,7 @@ homepage = "https://cortex.dinglebear.ai"
 repository = "https://github.com/dinglebear-ai/cortex"
 
 [workspace.dependencies]
-rmcp = { version = "=3.17.0", default-features = false }
+rmcp = { version = "=3.17.1", default-features = false }
 
 [workspace.lints.rustdoc]
 broken_intra_doc_links = "deny"
