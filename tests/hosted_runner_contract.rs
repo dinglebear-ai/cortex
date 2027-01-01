@@ -66,7 +66,7 @@ fn repository_contract_keeps_pinned_validation_without_private_runner() {
         "needs: [contract]",
         "if: always()",
         "repository: dinglebear-ai/workflows",
-        "ref: d1a41a7af9c41189e0f1062234364f5814bda99d",
+        "ref: 453c5def1705d1abc0c78130488ad986c5c8c9a3",
         "python3 target/scripts/check-repository-contract.py",
         "--implementation workflow-library/scripts/fleet_contract.py",
         "python3 target/scripts/test-repository-contract.py",
