@@ -955,3 +955,5 @@ Cortex is intentionally opinionated:
 ## License
 
 Original Dinglebear-authored portions of this project are licensed under [AGPL-3.0-only](LICENSE). Separate commercial licensing is available for organizations that need terms outside the AGPL. Third-party material remains under its original license. See [LICENSING.md](https://github.com/dinglebear-ai/cortex/blob/main/LICENSING.md).
+
+The Cortex and install-cortex portable plugin manifests also support Codex skill discovery from the same skill directories; connect Cortex MCP explicitly using client secret storage. Claude keeps its existing userConfig connection. Neither plugin auto-runs installation or collector setup.

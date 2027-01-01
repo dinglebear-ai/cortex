@@ -97,6 +97,8 @@ jobs:
           token: ${{ secrets.RELEASE_PLEASE_TOKEN }}
       - name: Install Rust and kache
         uses: ./.github/actions/setup-rust-kache
+        with:
+          s3-endpoint: ${{ vars.KACHE_S3_ENDPOINT }}
       - name: Sync version carriers release-please cannot reach and verify
         run: |
           set -euo pipefail

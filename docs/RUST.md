@@ -30,7 +30,7 @@ Global Cargo settings may add a linker, wrapper, jobs, or caches. Inspect them w
 
 ## Dependency policy
 
-The workspace pins `rmcp = "=3.17.0"` with default features disabled. Root runtime and dev dependencies enable their required feature sets separately. `lab-auth` is pinned to a Git revision in `Cargo.toml`. `Cargo.lock` is tracked; use `--locked` for reproducible checks and make dependency updates explicit.
+The workspace pins `rmcp = "=3.17.1"` with default features disabled. Root runtime and dev dependencies enable their required feature sets separately. `lab-auth` is pinned to a Git revision in `Cargo.toml`. `Cargo.lock` is tracked; use `--locked` for reproducible checks and make dependency updates explicit.
 
 ## Developer checks
 

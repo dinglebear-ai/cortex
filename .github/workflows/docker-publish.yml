@@ -23,7 +23,7 @@ permissions:
 jobs:
   container:
     name: Build, verify, and publish amd64 image
-    uses: dinglebear-ai/workflows/.github/workflows/hosted-container-release.yml@2650efa9e06ec76992d82022f15b7bfd276166a2
+    uses: dinglebear-ai/workflows/.github/workflows/hosted-container-release.yml@453c5def1705d1abc0c78130488ad986c5c8c9a3
     with:
       checkout-ref: ${{ github.event_name == 'workflow_dispatch' && inputs.release_tag || github.event.release.tag_name }}
       image: ghcr.io/${{ github.repository }}

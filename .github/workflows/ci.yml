@@ -104,6 +104,8 @@ jobs:
 
       - name: Install Rust and kache
         uses: ./.github/actions/setup-rust-kache
+        with:
+          s3-endpoint: ${{ vars.KACHE_S3_ENDPOINT }}
 
       # Drives release/components.toml: every version-bearing file must agree
       # with Cargo.toml, and plugin manifests must carry no top-level version.
@@ -161,6 +163,7 @@ jobs:
       - name: Install Rust and kache
         uses: ./.github/actions/setup-rust-kache
         with:
+          s3-endpoint: ${{ vars.KACHE_S3_ENDPOINT }}
           components: rustfmt
 
       - name: Check formatting
@@ -178,6 +181,7 @@ jobs:
       - name: Install Rust and kache
         uses: ./.github/actions/setup-rust-kache
         with:
+          s3-endpoint: ${{ vars.KACHE_S3_ENDPOINT }}
           components: clippy
 
       - name: Clippy
@@ -194,6 +198,8 @@ jobs:
 
       - name: Install Rust and kache
         uses: ./.github/actions/setup-rust-kache
+        with:
+          s3-endpoint: ${{ vars.KACHE_S3_ENDPOINT }}
 
       - name: Install nextest
         uses: taiki-e/install-action@43aecc8d72668fbcfe75c31400bc4f890f1c5853 # v2
@@ -234,6 +240,8 @@ jobs:
 
       - name: Install Rust and kache
         uses: ./.github/actions/setup-rust-kache
+        with:
+          s3-endpoint: ${{ vars.KACHE_S3_ENDPOINT }}
 
       - name: Collect session-query benchmark telemetry
         env:
@@ -270,6 +278,8 @@ jobs:
 
       - name: Install Rust and kache
         uses: ./.github/actions/setup-rust-kache
+        with:
+          s3-endpoint: ${{ vars.KACHE_S3_ENDPOINT }}
 
       - name: Verify documentation contracts
         # These focused tests compile docs embedded with include_str!, catching
@@ -293,6 +303,7 @@ jobs:
       - name: Install Rust and kache
         uses: ./.github/actions/setup-rust-kache
         with:
+          s3-endpoint: ${{ vars.KACHE_S3_ENDPOINT }}
           components: llvm-tools-preview
 
       - name: Install coverage tools
@@ -314,6 +325,8 @@ jobs:
 
       - name: Install Rust and kache
         uses: ./.github/actions/setup-rust-kache
+        with:
+          s3-endpoint: ${{ vars.KACHE_S3_ENDPOINT }}
 
       # Run cargo-deny directly rather than through
       # EmbarkStudios/cargo-deny-action. That action is a Docker action, and on
