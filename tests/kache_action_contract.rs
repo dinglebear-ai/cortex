@@ -100,69 +100,79 @@ fn kache_remote_rejects_unsafe_values_in_every_s3_field() {
 fn release_and_action_have_exact_s3_wiring() {
     let action = yaml(".github/actions/setup-rust-kache/action.yml");
     let release = yaml(".github/workflows/release.yml");
-
-    assert_eq!(
-        action["inputs"]["s3-bucket"]["default"].as_str(),
-        Some("kache")
-    );
-    assert_eq!(
-        action["inputs"]["s3-prefix"]["default"].as_str(),
-        Some("rust")
-    );
+    let inputs = action["inputs"].as_object().expect("inputs map");
+    assert_eq!(inputs["toolchain"]["default"].as_str(), Some("1.99.1"));
+    assert_eq!(inputs["s3-endpoint"]["default"].as_str(), Some(""));
+    assert!(!inputs.contains_key("s3-access-key"));
+    assert!(!inputs.contains_key("s3-secret-key"));
 
     let release_steps = release["jobs"]["cortex-linux"]["steps"]
         .as_array()
         .expect("cortex-linux steps must be a sequence");
-    let release_setup = release_steps
+    let setup = release_steps
         .iter()
         .find(|step| step["name"].as_str() == Some("Install Rust and kache"))
-        .expect("release must have a named Kache setup step");
+        .expect("release Kache setup");
     assert_eq!(
-        release_setup["uses"].as_str(),
+        setup["uses"].as_str(),
         Some("./.github/actions/setup-rust-kache")
     );
-    let release_with = release_setup["with"]
-        .as_object()
-        .expect("release Kache step must have inputs");
-    assert_eq!(release_with.len(), 3, "release must rely on both defaults");
-    for (name, expression) in [
-        ("s3-access-key", "${{ secrets.KACHE_S3_ACCESS_KEY }}"),
-        ("s3-secret-key", "${{ secrets.KACHE_S3_SECRET_KEY }}"),
-        ("s3-endpoint", "${{ vars.KACHE_S3_ENDPOINT }}"),
+    let supplied = setup["with"].as_object().expect("release input map");
+    assert_eq!(supplied.len(), 1);
+    assert_eq!(
+        supplied["s3-endpoint"].as_str(),
+        Some("${{ vars.KACHE_S3_ENDPOINT }}")
+    );
+
+    let steps = action["runs"]["steps"].as_array().expect("composite steps");
+    let profile = steps
+        .iter()
+        .find(|step| step["id"].as_str() == Some("profile"))
+        .expect("pre-provisioned cache profile gate");
+    let condition = profile["if"].as_str().expect("profile condition");
+    for required in [
+        "github.event_name == 'push'",
+        "refs/heads/main",
+        "runner.environment == 'self-hosted'",
+        "runner.os == 'Linux'",
     ] {
-        assert_eq!(
-            release_setup["with"][name].as_str(),
-            Some(expression),
-            "release input {name} must use the expected GitHub context"
+        assert!(
+            condition.contains(required),
+            "missing profile gate: {required}"
         );
     }
-
-    let action_steps = action["runs"]["steps"]
-        .as_array()
-        .expect("composite action steps must be a sequence");
-    let configure = action_steps
-        .iter()
-        .find(|step| step["name"].as_str() == Some("Configure kache"))
-        .expect("action must have a Configure kache step");
-    let configure_env = configure["env"]
-        .as_object()
-        .expect("Configure kache must map its inputs into env");
-    assert_eq!(configure_env.len(), S3_ENV.len());
-    for (env_name, input_name) in [
-        ("KACHE_S3_ACCESS_KEY", "s3-access-key"),
-        ("KACHE_S3_SECRET_KEY", "s3-secret-key"),
-        ("KACHE_S3_ENDPOINT", "s3-endpoint"),
-        ("KACHE_S3_BUCKET", "s3-bucket"),
-        ("KACHE_S3_PREFIX", "s3-prefix"),
-    ] {
-        let expected = format!("${{{{ inputs.{input_name} }}}}");
-        assert_eq!(configure["env"][env_name].as_str(), Some(expected.as_str()));
-    }
-    assert!(
-        configure["run"]
-            .as_str()
-            .is_some_and(|run| run.contains("scripts/ci/kache-s3-mode.sh")
-                && run.contains(")\" = remote ]; then")),
-        "the action must gate remote configuration through the complete-tuple helper"
+    assert_eq!(
+        profile["env"]["CACHE_ENDPOINT"].as_str(),
+        Some("${{ inputs.s3-endpoint }}")
     );
+    assert!(
+        profile["run"]
+            .as_str()
+            .unwrap()
+            .contains("credentials_file")
+    );
+    let configure = steps
+        .iter()
+        .find(|step| {
+            step["run"]
+                .as_str()
+                .is_some_and(|run| run.contains("[cache.remote]"))
+        })
+        .expect("job-private config");
+    assert_eq!(
+        configure["if"].as_str(),
+        Some("steps.profile.outputs.usable == 'true'")
+    );
+    let run = configure["run"].as_str().unwrap();
+    assert!(
+        run.contains("profile = \"kache\"")
+            && run.contains("bucket = \"kache\"")
+            && run.contains("prefix = \"rust\"")
+    );
+    assert!(run.contains("mktemp -d") && run.contains("remote_readonly"));
+    assert!(steps.iter().any(|step| {
+        step["uses"]
+            .as_str()
+            .is_some_and(|uses| uses.starts_with("Swatinem/rust-cache@"))
+    }));
 }
