@@ -4,7 +4,7 @@
   "name": "cortex",
   "display_name": "Cortex",
   "icon": "icon.png",
-  "version": "3.19.0",
+  "version": "3.19.1",
   "description": "Find out what went wrong on your machines: one place for all their logs, for you and your AI app.",
   "long_description": "cortex packages the existing cortex stdio entrypoint as a local MCP Bundle. It is query-only: it reads the configured SQLite database and does not start syslog listeners, HTTP servers, Docker Compose, REST, or deploy flows.",
   "author": {

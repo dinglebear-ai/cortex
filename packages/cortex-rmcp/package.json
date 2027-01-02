@@ -1,6 +1,6 @@
 {
   "name": "@dinglebear/cortex",
-  "version": "3.19.0",
+  "version": "3.19.1",
   "license": "AGPL-3.0-only",
   "description": "Find out what went wrong on your machines: one place for all their logs, for you and your AI app.",
   "homepage": "https://github.com/dinglebear-ai/cortex#readme",
@@ -55,7 +55,7 @@
     "llm"
   ],
   "mcpName": "ai.dinglebear/cortex",
-  "binaryVersion": "3.19.0",
+  "binaryVersion": "3.19.1",
   "author": {
     "name": "dinglebear.ai",
     "url": "https://dinglebear.ai"

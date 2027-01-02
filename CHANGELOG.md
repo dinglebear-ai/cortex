@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.19.1](https://github.com/dinglebear-ai/cortex/compare/v3.19.0...v3.19.1) (2027-01-02)
+
+
+### Fixed
+
+* build the Windows release again ([#317](https://github.com/dinglebear-ai/cortex/issues/317)) ([92f1789](https://github.com/dinglebear-ai/cortex/commit/92f1789b387977caf665ed049d1ab78b43d024cd))
+* look up the latest release without GitHub's hourly limit ([#319](https://github.com/dinglebear-ai/cortex/issues/319)) ([7aa10c9](https://github.com/dinglebear-ai/cortex/commit/7aa10c98e058754763fdde03a255f631c5355cb8))
+
 ## [3.19.0](https://github.com/dinglebear-ai/cortex/compare/v3.18.1...v3.19.0) (2027-01-02)
 
 
