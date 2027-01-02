@@ -283,7 +283,7 @@ The other limits have no environment variable. Set them in the `[llm]` part of `
 
 | Variable | Needed | Default | Secret | What it does |
 | --- | --- | --- | --- | --- |
-| `CORTEX_MAX_DB_SIZE_MB` | no | `1024` | no | Largest database in MB. Above it, the oldest logs are deleted. 0 means no limit |
+| `CORTEX_MAX_DB_SIZE_MB` | no | `1024` | no | The most data in the database, in MB. Above it, the oldest logs are deleted. 0 means no limit. The `-wal` file with recent writes doesn't count, so leave spare room on the disk |
 | `CORTEX_RECOVERY_DB_SIZE_MB` | no | `900` | no | Cleanup goes on until the database is this small. Has to be less than the limit |
 | `CORTEX_MIN_FREE_DISK_MB` | no | `0` | no | Least free disk space in MB, **off by default**. Below it, Cortex stops saving. It doesn't delete anything |
 | `CORTEX_RECOVERY_FREE_DISK_MB` | no | `0` | no | Cortex saves again when this much is free. Has to be more than the minimum |

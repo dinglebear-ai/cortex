@@ -461,7 +461,7 @@ What you get if you change nothing:
 | Web, REST and MCP address | `127.0.0.1:3100` |
 | Database file | `/data/cortex.db`, unless setup or you choose another |
 | How long logs are kept | 90 days |
-| Largest database | 1,024 MiB |
+| Most data in the database | 1,024 MiB |
 | Cleanup stops at | 900 MiB, adjusted if you raise the limit a lot |
 | Cleanup runs every | 60 seconds |
 | Open database connections | 8 |
@@ -491,7 +491,7 @@ The ones you are most likely to need:
 | `CORTEX_PUBLIC_URL` | The public address, needed for OAuth |
 | `CORTEX_ALLOWED_HOSTS`, `CORTEX_ALLOWED_ORIGINS` | Which names and web pages may talk to Cortex |
 | `CORTEX_RETENTION_DAYS` | How long logs are kept |
-| `CORTEX_MAX_DB_SIZE_MB` | The largest size of the database |
+| `CORTEX_MAX_DB_SIZE_MB` | The most data to keep in the database |
 | `CORTEX_MIN_FREE_DISK_MB` | Stop saving when the disk has less free space than this |
 | `CORTEX_FILE_TAIL_ALLOWED_ROOTS` | Folders with files that Cortex may follow |
 | `CORTEX_DOCKER_INGEST_ENABLED` | Let the server fetch Docker logs from other machines |
@@ -546,7 +546,9 @@ Before you let other machines reach Cortex, read [docs/SECURITY.md](docs/SECURIT
 
 ## Storage and backups
 
-Everything is in one SQLite database, which grows to 1,024 MiB unless you allow more. Cortex deletes the oldest logs when they pass the age you set or when the database gets too big. If cleaning up isn't enough, it stops saving new logs until there is room again, so it can't fill your disk. Errors and worse are kept past the age limit, but can still be deleted when space runs out.
+Everything is in one SQLite database. The data in it can grow to 1,024 MiB unless you allow more. Cortex deletes the oldest logs when they pass the age you set or when the database gets too big. If cleaning up isn't enough, it stops saving new logs until there is room again. Errors and worse are kept past the age limit, but can still be deleted when space runs out.
+
+This limit counts the data in the database, not every file on the disk. SQLite also keeps a file with recent writes (`-wal`), which can grow for a while, so leave spare room. To stop saving when the disk itself runs low, set `CORTEX_MIN_FREE_DISK_MB`, which is off at first.
 
 If you set `CORTEX_MIN_FREE_DISK_MB` and something else fills the disk, Cortex stops saving but doesn't delete your logs to make room.
 
