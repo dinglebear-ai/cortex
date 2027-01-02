@@ -1,21 +1,21 @@
 ---
-title: "Direct CLI Reference -- cortex"
+title: "Cortex on the command line"
 created: 2026-05-07
-updated: 2026-09-27
+updated: 2027-01-02
 ---
 
-# Direct CLI Reference -- cortex
+# Cortex on the command line
 
-The `cortex` binary includes direct query and deployment-lifecycle commands for
-humans and shell scripts. Query commands route through REST when HTTP mode is selected, or read the
-configured SQLite database in local mode. Both use shared `CortexService`
-behavior; flags and `CORTEX_USE_HTTP` determine routing in `src/cli/run.rs`. Compose
-lifecycle commands inspect Docker/Compose directly and do not load the SQLite
-query runtime.
+With the `cortex` command you can ask questions, collect data and look after your server. `cortex --help` lists the commands, and `cortex <command> --help` explains one. This page tells you more about each.
 
-Direct query CLI mode does not start syslog listeners, the HTTP MCP server, the
-REST API, OTLP routes, retention purge, Docker ingest, or storage-budget cleanup
-tasks. Keep `cortex serve mcp` running somewhere for ingestion.
+Questions go to one of two places:
+
+- **The database on this machine.** This is what happens unless you say otherwise.
+- **A Cortex server over REST.** Use `--http` or `CORTEX_USE_HTTP=true`, with `CORTEX_URL` and `CORTEX_API_TOKEN`. `--server` and `--token` do the same for one command.
+
+Both give the same answers. The `compose` commands talk to Docker directly and don't open the database.
+
+A question doesn't start a server. To collect logs, `cortex serve mcp` has to run somewhere.
 
 ## `cortex setup heartbeatagent`
 
@@ -25,19 +25,13 @@ cortex setup heartbeatagent check [--json]
 cortex setup heartbeatagent remove [--json]
 ```
 
-On macOS this manages the current user's LaunchAgent in the active `gui/$UID`
-domain. See the authoritative [macOS heartbeat-agent operator
-contract](SETUP.md#10-macos-heartbeat-agent) for lifecycle, capabilities,
-security, migration, retention, recovery, and delivery proof.
-`CORTEX_HEARTBEAT_TOKEN` is ingest; `CORTEX_API_TOKEN` is query-only.
+On a Mac, this sets up the agent that sends the machine's data to your server. You have to be logged in on the Mac's own screen. The [Mac agent guide](SETUP.md#10-macos-heartbeat-agent) covers what it can collect, its files, how to repair, update or remove it, and how to check that data arrives. `CORTEX_HEARTBEAT_TOKEN` lets it send data. `CORTEX_API_TOKEN` only allows questions.
 
 ## Breaking Command Migration
 
-Version 3.0 intentionally removes the old implementation-shaped top-level CLI
-commands. They fail fast with replacement guidance; there are no aliases or
-compatibility shims.
+Version 3.0 renamed many commands. The old names no longer work, but tell you the new one.
 
-| Removed command | Replacement |
+| Old command | New command |
 | --- | --- |
 | `cortex ai ...` | `cortex sessions ...` |
 | `cortex source-ips ...` | `cortex hosts sources ...` |
@@ -63,36 +57,25 @@ compatibility shims.
 | `cortex inventory ...` | `cortex ingest inventory ...` |
 | `cortex file-tail ...` | `cortex ingest filetail ...` |
 
-The REST `/api/ai/*` namespace is also intentionally removed; use
-`/api/sessions/*`.
+Over REST, `/api/ai/*` is gone too. Use `/api/sessions/*`.
 
 ## Configuration
 
-CLI commands use the normal config loader:
-
-1. `config.toml` in the working directory, when present
-2. `CORTEX_*`, `CORTEX_*`, `CORTEX_API_*`, and `CORTEX_DOCKER_*` environment overrides
-
-For local query use, the important setting is:
+The command line reads the same [settings](CONFIG.md#configuration-precedence) as the server. For questions to the database on this machine, one matters:
 
 ```bash
 CORTEX_DB_PATH=/data/cortex.db
 ```
 
-`CORTEX_TOKEN` is not used by direct CLI mode because it is local database
-access, not HTTP access.
+`CORTEX_TOKEN` isn't used here, because that is for AI apps and for sending data.
 
 ## `cortex ingest`
 
-Ingestion commands group local shell history, agent command spools, the private
-inventory cache, managed file-tail sources, and read-only Docker/syslog ingest
-status checks.
+These commands bring data in: shell history, commands that AI agents ran, the list of what you run, and log files. They also show how syslog and Docker collection are set.
 
 ### `cortex ingest filetail`
 
-Manage Cortex-owned file-tail ingest sources. Sources are persisted beside the
-configured database in `file-tails.json` and reconciled by the running
-`cortex serve mcp` process.
+Choose the log files that Cortex follows. The list is in `file-tails.json`, next to the database. A running server picks up changes on its own.
 
 ```bash
 cortex ingest filetail list [--json]
@@ -103,32 +86,24 @@ cortex ingest filetail enable ID [--json]
 cortex ingest filetail disable ID [--json]
 ```
 
-The command maps to MCP action `file_tails` and REST `POST /api/file-tails`.
-When `--http` or `CORTEX_USE_HTTP=true` is used, set both `CORTEX_API_TOKEN`
-and `CORTEX_API_ADMIN_TOKEN`; the client sends the latter as
-`X-Cortex-Admin-Token`.
-By default `add` derives `id` and `tag` from the file name, assigns the stable
-synthetic owner `file-tail-<id>`, and starts tailing at EOF. Pass `--host` when
-the mounted file belongs to a real host that should participate in host filters
-and correlation; Cortex never substitutes the server or container hostname.
-Pass `--from-start` to ingest existing file contents.
+The same is possible with the MCP action `file_tails` and with REST `POST /api/file-tails`. With `--http` you need both `CORTEX_API_TOKEN` and `CORTEX_API_ADMIN_TOKEN`, which is sent as `X-Cortex-Admin-Token`.
+
+`add` takes the ID and the tag from the file name, files the lines under `file-tail-<id>`, and starts at the end of the file. Pass `--host` when the file belongs to a real machine and you want to find it there. `--from-start` reads what is already in the file.
 
 ### `cortex ingest syslog`
 
-Inspect syslog listener configuration without starting listeners or sending test
-frames.
+See how Cortex is set to listen for syslog. This starts nothing and sends nothing.
 
 ```bash
 cortex ingest syslog status [--json]
 cortex ingest syslog test
 ```
 
-`test` is reserved for a future safe local frame sender and currently exits with
-an explicit deferred error.
+`test` doesn't work yet and says so.
 
 ### `cortex ingest docker`
 
-Inspect Docker ingest configuration without exposing remote Docker endpoints.
+See how Docker collection is set. The addresses of other machines aren't shown.
 
 ```bash
 cortex ingest docker status [--json]
@@ -137,10 +112,7 @@ cortex ingest docker sources [--json]
 
 ## Output
 
-All commands print compact human-readable output by default. Add `--json` to
-print the exact serialized `CortexService` response shape. MCP uses the same
-shape for matching actions; REST parity applies only to commands that also have
-REST endpoints.
+You get short, readable text. Add `--json` for the full answer in the same form as MCP and REST.
 
 ```bash
 cortex stats --json
@@ -151,57 +123,53 @@ cortex search 'error AND nginx' --limit 5 --json
 
 ### `cortex search`
 
-Search logs with optional FTS5 query and filters. The query is a bare positional;
-with no `--limit` the result count defaults to **50**.
+Search all logs. Without `--limit` you get 50 lines.
 
 ```bash
-cortex search "oom killer"                       # bare query, limit 50
+cortex search "oom killer"                       # 50 lines
 cortex search 'error AND nginx' --host proxy --limit 10
-cortex search --grep "smoke-test" --since 1h     # literal text, last hour
+cortex search --grep "smoke-test" --since 1h     # exactly this text, last hour
 ```
 
 Flags:
 
-| Flag | Description |
+| Flag | What it does |
 | --- | --- |
-| positional query | Optional SQLite FTS5 query. Multiple words are joined with spaces. |
-| `--grep TEXT` | Literal (FTS5-safe) substring; mutually exclusive with the positional query |
-| `--host HOST` | Exact claimed hostname filter |
-| `--source SOURCE` | Exact source identifier filter |
-| `--severity LEVEL` | Syslog severity filter: `emerg`, `alert`, `crit`, `err`, `warning`, `notice`, `info`, `debug` |
-| `--app APP` | Application/process name filter |
-| `--since TIME` | Start of window — relative (`1h`, `2d`, `yesterday`) or RFC3339 |
-| `--until TIME` | End of window — relative or RFC3339 |
-| `--limit N` | Maximum returned rows (default 50) |
-| `--json` | Print JSON response |
+| the search words | What to look for, in SQLite's FTS5 search language (`AND`, `OR`, `"exact words"`) |
+| `--grep TEXT` | Exactly this text, also with dashes and dots. Use this or search words, not both |
+| `--host HOST` | Only this machine, by the name it gives itself |
+| `--source SOURCE` | Only this source, such as `10.0.0.5:514` or `docker://...` |
+| `--severity LEVEL` | Only this severity: `emerg`, `alert`, `crit`, `err`, `warning`, `notice`, `info`, `debug` |
+| `--app APP` | Only this app |
+| `--since TIME` | From when: `1h`, `2d`, `yesterday` or a full time (RFC3339) |
+| `--until TIME` | Until when, in the same forms |
+| `--limit N` | How many lines at most (50 unless you say otherwise) |
+| `--json` | Answer as JSON |
 
 ### `cortex tail`
 
-Return recent log entries, optionally filtered by host, source, or app. A bare
-positional argument is a hostname (shorthand for `--host`); with no `-n`/`--limit`
-the row count defaults to **50**.
+Show the newest lines. A word without a flag is the name of a machine. Without `-n` you get 50 lines.
 
 ```bash
-cortex tail                       # 50 most recent across all hosts
-cortex tail devhost                # bare positional → --host devhost
+cortex tail                       # the 50 newest lines of all machines
+cortex tail devhost                # only from devhost
 cortex tail nas --app kernel -n 100
 ```
 
 Flags:
 
-| Flag | Description |
+| Flag | What it does |
 | --- | --- |
-| positional `HOST` | Hostname filter — shorthand for `--host` |
-| `-n N`, `--limit N` | Number of rows to return (default 50) |
-| `--host HOST` | Exact claimed hostname filter |
-| `--source SOURCE` | Exact source identifier filter |
-| `--app APP` | Application/process name filter |
-| `--json` | Print JSON response |
+| `HOST` | The same as `--host` |
+| `-n N`, `--limit N` | How many lines (50 unless you say otherwise) |
+| `--host HOST` | Only this machine, by the name it gives itself |
+| `--source SOURCE` | Only this source, such as `10.0.0.5:514` or `docker://...` |
+| `--app APP` | Only this app |
+| `--json` | Answer as JSON |
 
 ### `cortex analysis errors`
 
-Summarize error and warning counts by host and severity. With no `--since` the
-window defaults to the **last hour**.
+Count errors and warnings for each machine. Without `--since`, it looks at the last hour.
 
 ```bash
 cortex analysis errors                     # last hour
@@ -211,15 +179,15 @@ cortex analysis errors --since 2026-01-01T00:00:00Z --until 2026-01-02T00:00:00Z
 
 Flags:
 
-| Flag | Description |
+| Flag | What it does |
 | --- | --- |
-| `--since TIME` | Start of window — relative (`1h`, `6h`, `yesterday`) or RFC3339 (default: last hour) |
-| `--until TIME` | End of window — relative or RFC3339 |
-| `--json` | Print JSON response |
+| `--since TIME` | From when: `1h`, `6h`, `yesterday` or a full time (RFC3339). Otherwise the last hour |
+| `--until TIME` | Until when, in the same forms |
+| `--json` | Answer as JSON |
 
 ### `cortex hosts`
 
-List all known hosts with log counts and last-seen timestamps.
+List all machines that sent something, how much, and when last.
 
 ```bash
 cortex hosts
@@ -228,114 +196,93 @@ cortex hosts --json
 
 ### `cortex ingest inventory`
 
-Refresh and inspect the private homelab inventory cache under
-`~/.cortex/inventory`.
+Collect the list of what you run, or see how the last collection went. It is kept in `~/.cortex/inventory`.
 
 ```bash
 cortex ingest inventory refresh --json
 cortex ingest inventory status --json
 ```
 
-`refresh` runs native Rust collectors for local host facts, Docker endpoints,
-raw-but-redacted Compose YAML and reverse-proxy artifacts, Unraid, Tailscale,
-UniFi, media services, and configured local project roots. Missing provider
-credentials are warnings, not fatal errors for unrelated collectors. `status`
-reads only the cache metadata and does not open SQLite.
+`refresh` looks at this machine, Docker, Compose files, reverse proxies, Unraid, Tailscale, UniFi, media services and the project folders you named. It removes secrets before it saves anything. If a password for one service is missing, you get a warning and the rest still works. `status` only reads the result and doesn't open the database.
 
-Server-side refresh additionally projects the normalized inventory into the
-investigation graph. It runs on the 5-minute baseline cadence and reacts to
-local Compose/proxy config changes. Remote Docker container event streams over
-SSH can be enabled explicitly with `CORTEX_INVENTORY_REMOTE_DOCKER_EVENTS=true`.
+When the server does the collecting, it also adds the result to the map, every 5 minutes and when a local Compose or proxy file changes. `CORTEX_INVENTORY_REMOTE_DOCKER_EVENTS=true` makes it follow Docker on other machines over SSH too.
 
 ### `cortex sessions`
 
-List AI transcript sessions grouped by project.
+List your AI sessions, grouped by project.
 
 ```bash
-cortex sessions --project /home/jmagar/workspace/cortex --limit 20
+cortex sessions --project /home/you/projects/cortex --limit 20
 ```
 
 Flags:
 
-| Flag | Description |
+| Flag | What it does |
 | --- | --- |
-| `--project PATH` | Exact project path filter |
-| `--tool TOOL` | AI tool filter: `claude`, `codex`, or `gemini` |
-| `--host HOST` | Filter by host |
-| `--since TIME` | RFC3339 start timestamp |
-| `--until TIME` | RFC3339 end timestamp |
-| `--limit N` | Maximum returned rows |
-| `--json` | Print JSON response |
+| `--project PATH` | Only this project folder |
+| `--tool TOOL` | Only this AI app: `claude`, `codex` or `gemini` |
+| `--host HOST` | Only this machine |
+| `--since TIME` | From when, as a full time (RFC3339) |
+| `--until TIME` | Until when |
+| `--limit N` | How many at most |
+| `--json` | Answer as JSON |
 
 ### `cortex sessions page`
 
-Read the next rendered page of one transcript using the exact identity from `cortex sessions --json`:
+Read one chat, page by page. Take the 4 values from `cortex sessions --json`:
 
 ```bash
 cortex sessions page --project PATH --tool TOOL --session-id ID --host HOST --json
 ```
 
-Pass the returned `next_cursor` with `--cursor` while `has_more` is true. `--limit` caps the requested page at 200 events. Local and HTTP CLI modes call the same service contract; HTTP cursors are signed for the authenticated request.
+While `has_more` is true, pass `next_cursor` with `--cursor` to get the next page. A page has up to 200 entries. Over REST, a cursor works only for the sign-in that got it.
 
 ### `cortex sessions search`
 
-Ranked grouped session search across AI transcript rows.
+Search the text of your AI chats. The best matches come first, grouped by session.
 
 ```bash
 cortex sessions search authentication --tool claude --limit 10
 ```
 
-Human output now states that grouping is computed over the newest matching
-candidate window. JSON includes `total_candidates`, `candidate_rows`,
-`candidate_cap`, `candidate_window_truncated`, and `truncated`; when the
-candidate window is truncated, narrow with `--project`, `--tool`, `--since`, or
-`--until` for exact grouping within that filter.
+With very many matches, Cortex groups only the newest ones and says so. To get them all, narrow the search with `--project`, `--tool`, `--since` or `--until`. In JSON, `candidate_window_truncated` and `truncated` tell you, along with `total_candidates`, `candidate_rows` and `candidate_cap`.
 
 ### `cortex sessions abuse`
 
-Detect abuse in AI transcript rows and return surrounding rows from the same
-AI session.
+Find moments in your chats where someone swore at the AI or got frustrated, with the lines around them.
 
 ```bash
-cortex sessions abuse --project /home/jmagar/workspace/cortex --limit 10 --before 3 --after 3
+cortex sessions abuse --project /home/you/projects/cortex --limit 10 --before 3 --after 3
 cortex sessions abuse --tool codex --term dang --term heck --json
 ```
 
-By default this uses the built-in abuse list and returns 2 rows before and
-after each hit. Use repeated `--term WORD` flags to replace the built-in list
-with a custom detector. JSON includes `candidate_rows`, `candidate_cap`,
-`candidate_window_truncated`, `truncated`, and `matches[].{term,entry,before,after}`.
+It uses a built-in list of words and shows 2 lines before and after each. With `--term WORD`, as often as you like, you use your own words in place of that list. JSON has `candidate_rows`, `candidate_cap`, `candidate_window_truncated`, `truncated` and `matches[].{term,entry,before,after}`.
 
 ### `cortex sessions incidents`
 
-Group abuse hits into scored incident candidates.
+Group those moments and give each group a score.
 
 ```bash
-cortex sessions incidents --project /home/jmagar/workspace/cortex --limit 10
+cortex sessions incidents --project /home/you/projects/cortex --limit 10
 cortex sessions incidents --tool codex --term dang --term heck --json
 ```
 
-Use `--window-minutes` to change how nearby abuse hits are grouped into one
-incident. JSON includes `total_incidents`, `candidate_rows`, `candidate_cap`,
-`candidate_window_truncated`, `truncated`, and `incidents[]`.
+`--window-minutes` sets how close together they have to be. JSON has `total_incidents`, `candidate_rows`, `candidate_cap`, `candidate_window_truncated`, `truncated` and `incidents[]`.
 
 ### `cortex sessions investigate`
 
-Expand top incidents into deterministic evidence bundles without calling an LLM.
+Show everything around the worst of them, without using an AI.
 
 ```bash
-cortex sessions investigate --project /home/jmagar/workspace/cortex --limit 3
+cortex sessions investigate --project /home/you/projects/cortex --limit 3
 cortex sessions investigate --correlation-window-minutes 15 --json
 ```
 
-Each evidence bundle includes the incident, anchor transcript rows, same-session
-before/after context, nearby non-AI logs, and nearby warning-or-higher logs.
-The public command expands at most 10 incidents per run.
+For each, you get the chat lines, what came before and after, and what your machines logged at the time, with warnings and errors apart. It covers up to 10 at a time.
 
 ### `cortex sessions assess`
 
-Fetch one incident evidence bundle and run the local provider selected by `CORTEX_LLM` to produce a
-Markdown frustration assessment.
+Let an AI write a short report about one of them. `CORTEX_LLM` picks the AI.
 
 ```bash
 cortex sessions incidents --limit 10
@@ -344,22 +291,13 @@ CORTEX_LLM=gemini/gemini-3.1-flash-lite-preview cortex sessions assess inc-f9a1d
 cortex sessions assess inc-f9a1d8e70cad13e6 --dry-run
 ```
 
-`assess` is local-only and rejects `--http` because it spawns the selected provider on the
-local host. It can assess any incident ID returned by `cortex sessions incidents`
-within the incident-list cap, even when that incident is outside the top 10
-investigation bundles.
+This works only on your own machine, not with `--http`, because it starts that AI there. You can use any ID from `cortex sessions incidents`, also one that `investigate` doesn't show.
 
-`--dry-run` previews the prompt/evidence bundle that would be sent to
-the selected LLM — via `LlmRunner::dry_run` — without invoking the LLM. It still
-writes an audit row to `llm_invocations` (status `dry_run`) but spawns no
-subprocess, and prints `invocation_id`, `prompt_bytes`,
-`evidence_counts`, and `would_exceed_prompt_limit` instead of an
-assessment.
+`--dry-run` shows what would be sent and starts no AI. It is still written down, as `dry_run`, and prints `invocation_id`, `prompt_bytes`, `evidence_counts` and `would_exceed_prompt_limit`.
 
 ### `cortex sessions llminvocations`
 
-List audit rows recorded by `LlmRunner` for every LLM invocation attempt
-(dry runs, denials, and real provider calls alike).
+List every time Cortex ran an AI or refused to, test runs included.
 
 ```bash
 cortex sessions llminvocations --limit 20
@@ -367,120 +305,61 @@ cortex sessions llminvocations --action ai_assess --status error --json
 cortex sessions llminvocations --since 2026-06-01 --json
 ```
 
-All flags are optional filters: `--since` (normalized time expression,
-same parsing as other `sessions` commands), `--action` (exact match on
-the recorded action name, e.g. `ai_assess`), `--status` (exact match on
-the recorded status, e.g. `running`, `success`, `error`, `dry_run`,
-`denied`), and `--limit` (defaults to 50, clamped to `1..=500`). This is
-an **admin-scoped** action — it requires `cortex:admin`, not just
-`cortex:read`.
+All flags are optional: `--since`, `--action` (such as `ai_assess`), `--status` (`running`, `success`, `error`, `dry_run`, `denied`) and `--limit` (50 unless you say otherwise, up to 500). Over MCP this needs `cortex:admin`.
 
 ### `cortex sessions skills`
 
-List extracted AI skill-invocation events (Claude `attributionSkill`
-structured fields, Codex `<skill><name>` transcript tags).
+List which skills your AI apps used.
 
 ```bash
 cortex sessions skills --project cortex --limit 20
 cortex sessions skills --skill troubleshoot --since 1h --json
 ```
 
-All flags are optional filters: `--skill`, `--plugin`, `--tool`,
-`--project`, `--session-id`, `--host`, `--since`, `--until` (normalized
-time expressions), and `--limit` (defaults to 50, clamped to `1..=500`).
-This is a `cortex:read`-scoped action.
+Cortex reads this from Claude's `attributionSkill` field and Codex's `<skill><name>` tags. All flags are optional: `--skill`, `--plugin`, `--tool`, `--project`, `--session-id`, `--host`, `--since`, `--until` and `--limit` (50 unless you say otherwise, up to 500). Over MCP this needs `cortex:read`.
 
 ### `cortex sessions skills backfill`
 
-Chunked, bounded, dry-run-capable backfill of `ai_skill_events` from
-existing `logs` rows — catches up rows ingested before this phase shipped.
+Look for skills in chats that were saved before Cortex could recognize them.
 
 ```bash
 cortex sessions skills backfill --since 30d --limit 10000 --dry-run
 cortex sessions skills backfill --limit 50000
 ```
 
-`--since` (optional, normalized time expression) restricts the scan to
-rows at or after that timestamp. `--limit` (optional, defaults to 10000,
-hard-capped at 1,000,000) bounds the number of `logs` rows scanned in one
-call. `--dry-run` reports `scanned`/`parse_errors`/`source_unavailable`
-without inserting any rows — note it still reads the source transcript files
-from disk to compute those counts, so it is not a zero-I/O preview; only the
-DB write is skipped. Insertion is idempotent (`INSERT OR IGNORE` on
-`UNIQUE(log_id, skill_name, event_kind, evidence_kind)`): re-running the
-backfill is a no-op **as long as the source transcript files are unchanged**.
-Because a Claude row's `skill_name` is re-derived from the file on each run
-and is part of that uniqueness key, editing a transcript line in place between
-runs can insert a second, differently-named event for the same `log_id`
-(the `INSERT OR IGNORE` sees a new key, not a conflict). Transcript files are
-append-only in practice, so this is an edge case, not a routine hazard. Only
-one backfill can run at a time process-wide; a concurrent second call fails
-fast with a "already running" error. Local mode only — this is a DB-heavy
-batch job that runs against the local `CortexService`, not proxied over HTTP.
+- `--since` starts at a certain time.
+- `--limit` is the number of lines to look at: 10,000 unless you say otherwise, up to 1,000,000.
+- `--dry-run` counts and saves nothing. It still reads the chat files.
 
-Codex rows are recovered directly from `logs.message` (the transcript text,
-including `<skill><name>` tags, survives ingest-time scrubbing intact).
-Claude rows are recovered by re-reading the specific line of the original
-transcript file (via the shared `scanner::read_transcript_lines` helper, which
-applies the same bounded, newline-delimited record semantics as the ingest
-path), located via the persisted `ai_transcript_path` column and the `line_no`
-recorded in `metadata_json` at ingest time — `logs.message` for a Claude row
-is already-extracted plain text and never contains the raw
-`attributionSkill`/`attributionPlugin` JSON. `source_unavailable` counts
-Claude rows where that recovery wasn't possible: no `ai_transcript_path`/
-`line_no` on the row (legacy rows ingested before that metadata existed),
-the source file no longer exists, or the recorded line is out of range or
-exceeds the record-size bound (file rotated/truncated/rewritten since
-ingest). Those rows are skipped, not treated as an error; run with
-`RUST_LOG=debug` to see the per-row reason (`log_id`, path, line number).
-A non-zero `source_unavailable` after a real pass is expected for
-pre-metadata legacy rows and for transcripts since deleted or rotated — those
-are permanently unrecoverable via this command and need no action. An
-unexpectedly high count on recently-ingested rows suggests the transcript
-source directory moved; verify `ai_transcript_path` still resolves.
+You can run it again safely: what is already there isn't added twice. The one exception is a chat file that someone edited in place, which can give a second entry for the same line. Only one can run at a time, a second one stops with "already running". It works only on the machine with the database, not over REST.
+
+For Codex, everything it needs is in the database. For Claude, it reads the original chat file again, with the path and line number that were saved. `source_unavailable` counts the lines where that didn't work: saved by an old version without the path, or the file was deleted, cut short or rewritten. They are skipped. That is normal for old chats, and nothing can bring them back. If it happens with many new ones, the chat folder has probably moved, so check that `ai_transcript_path` still points to a file. `RUST_LOG=debug` shows the reason for each line.
 
 ### `cortex sessions mcpevents`
 
-List extracted AI MCP tool-call events (Claude `tool_use`/`tool_result`,
-Codex `function_call`/`function_call_output`), classified via the
-`mcp__<server>__<tool>` naming convention.
+List which MCP tools your AI apps called.
 
 ```bash
 cortex sessions mcpevents --project cortex --limit 20
 cortex sessions mcpevents --mcp-server labby --since 1h --json
 ```
 
-All flags are optional filters: `--tool-name`, `--mcp-server`, `--mcp-tool`,
-`--tool`, `--project`, `--session-id`, `--host`, `--is-error`, `--since`,
-`--until` (normalized time expressions), and `--limit` (defaults to 50,
-clamped to `1..=500`). This is a `cortex:read`-scoped action.
+Cortex reads this from Claude's `tool_use` and `tool_result` and Codex's `function_call` and `function_call_output`, when the name has the form `mcp__<server>__<tool>`. All flags are optional: `--tool-name`, `--mcp-server`, `--mcp-tool`, `--tool`, `--project`, `--session-id`, `--host`, `--is-error`, `--since`, `--until` and `--limit` (50 unless you say otherwise, up to 500). Over MCP this needs `cortex:read`.
 
 ### `cortex sessions mcpevents backfill`
 
-Chunked, bounded, dry-run-capable backfill of `ai_mcp_events` from existing
-`logs` rows — catches up rows ingested before this phase shipped. Scans the
-`raw` column (the original transcript JSON), not `message` (a scrubbed
-summary).
+Look for MCP tools in chats that were saved before Cortex could recognize them.
 
 ```bash
 cortex sessions mcpevents backfill --since 30d --limit 10000 --dry-run
 cortex sessions mcpevents backfill --limit 50000
 ```
 
-`--since` (optional, normalized time expression) restricts the scan to
-rows at or after that timestamp. `--limit` (optional, defaults to 10000,
-hard-capped at 1,000,000) bounds the number of `logs` rows scanned in one
-call. `--dry-run` reports `scanned`/`parse_errors` without inserting any
-rows. Insertion is idempotent, so re-running backfill is always safe. Only
-one backfill can run at a time process-wide; a concurrent second call
-fails fast with a "already running" error. Local mode only — this is a
-DB-heavy batch job that runs against the local `CortexService`, not
-proxied over HTTP.
+`--since`, `--limit` and `--dry-run` work as for [skills](#cortex-sessions-skills-backfill). It reads the original text in the database, so it doesn't need the chat files. You can run it again safely. Only one can run at a time, and only on the machine with the database.
 
 ### `cortex sessions mcpincidents`
 
-Groups `ai_mcp_events` rows into incident candidates by `(mcp_server,
-mcp_tool, tool, project, session_id, hostname, window_bucket)`.
+Group failed or troublesome calls by server, tool, AI app, project, session, machine and time.
 
 ```bash
 cortex sessions mcpincidents --mcp-server labby --since 7d
@@ -489,8 +368,7 @@ cortex sessions mcpincidents --mcp-tool search --min-score 35 --json
 
 ### `cortex sessions mcpinvestigate`
 
-Deep-dive investigation of MCP-usage incidents, server/tool-first (mirrors
-`cortex sessions skillinvestigate`'s skill-first resolution rule).
+Show everything around the trouble with one MCP server or tool.
 
 ```bash
 cortex sessions mcpinvestigate labby
@@ -499,8 +377,7 @@ cortex sessions mcpinvestigate labby --since 7d --all --limit 5
 
 ### `cortex sessions hookincidents`
 
-List hook failures and other negative signals. A bare positional is the hook
-name; omit it to scan all hooks.
+List hooks that failed or caused trouble. Name one hook, or leave it out to see all.
 
 ```bash
 cortex sessions hookincidents
@@ -509,8 +386,7 @@ cortex sessions hookincidents format-on-save --since 7d
 
 ### `cortex sessions hookinvestigate`
 
-Build an evidence bundle for one hook or incident through the same shared
-service used by REST and MCP.
+Show everything around the trouble with one hook.
 
 ```bash
 cortex sessions hookinvestigate format-on-save
@@ -519,71 +395,68 @@ cortex sessions hookinvestigate --incident-id INCIDENT_ID
 
 ### `cortex sessions mcpassess`
 
-Low-level alias for `cortex assess mcp` — see the "Skill, MCP, and abuse
-assessment" section in [README.md](../README.md) for the full flag
-reference and LLM-guard behavior.
+Let an AI judge how well an MCP server or tool works for you. It works like [`cortex sessions assess`](#cortex-sessions-assess), with the same [limits](CONFIG.md#limits-for-that-ai-cortex_llm_-llm). `--no-llm` shows what Cortex found without using an AI.
+
+```bash
+cortex sessions mcpassess labby --no-llm
+```
+
+`cortex assess skill`, `cortex assess abuse` and `cortex assess hooks` do the same for skills, for moments of frustration and for hooks.
 
 ### `cortex sessions blocks`
 
-Bucket AI activity into 5-hour UTC windows.
+Show how much you used AI apps, in blocks of 5 hours (UTC).
 
 ```bash
-cortex sessions blocks --project /home/jmagar/workspace/cortex
+cortex sessions blocks --project /home/you/projects/cortex
 ```
 
-When `--since` is omitted, usage blocks default to the last 30 days. Returned
-JSON includes `total_blocks` and `truncated`; at most 1000 buckets are returned.
+Without `--since` you get the last 30 days, and never more than 1,000 blocks. `total_blocks` and `truncated` in JSON say whether some are missing.
 
 ### `cortex sessions context`
 
-Summarize one AI project path.
+Sum up what happened in one project.
 
 ```bash
-cortex sessions context --project /home/jmagar/workspace/cortex --limit 5
+cortex sessions context --project /home/you/projects/cortex --limit 5
 ```
 
-Recent representative entries are capped at 20 rows, and message snippets are
-bounded to 256 characters for predictable MCP/CLI payload size.
+You get up to 20 recent entries, each cut to 256 characters.
 
 ### `cortex sessions correlate`
 
-Cross-reference AI transcript rows against nearby non-AI logs.
+See what your machines logged while an AI session was going on.
 
 ```bash
-cortex sessions correlate --project /home/jmagar/workspace/cortex --limit 5
+cortex sessions correlate --project /home/you/projects/cortex --limit 5
 cortex sessions correlate --ai-query deploy --log-query container --window-minutes 10 --severity-min warning --json
 ```
 
-The AI side uses transcript rows as anchors. The related log side searches the
-normal log corpus inside each anchor window and excludes AI transcript rows, so
-the command surfaces host, Docker, OTLP, and syslog events around the session
-without duplicating the transcript stream itself.
+Cortex takes lines from your chats and looks for logs of machines, Docker, OpenTelemetry and syslog from around the same time. The chats themselves aren't repeated.
 
 ### `cortex sessions tools`
 
-List distinct AI tools with counts.
+List the AI apps Cortex has chats from, with counts.
 
 ```bash
 cortex sessions tools --json
 ```
 
-Returned JSON includes `total_tools` and `truncated`; at most 100 tools are
-returned.
+Up to 100. `total_tools` and `truncated` in JSON say whether some are missing.
 
 ### `cortex sessions projects`
 
-List distinct AI projects with counts.
+List the projects Cortex has chats from, with counts.
 
 ```bash
 cortex sessions projects --tool claude
 ```
 
-Returned JSON includes `total_projects` and `truncated`; at most 200 projects
-are returned.
+Up to 200. `total_projects` and `truncated` in JSON say whether some are missing.
 
 ### `cortex sessions index`
 
-Explicitly scan local transcript roots (`~/.claude/projects`, `~/.codex/sessions`, `~/.gemini/tmp`) or one `--path`.
+Read AI chats from this machine into Cortex: all known folders, or one with `--path`.
 
 ```bash
 cortex sessions index
@@ -593,39 +466,26 @@ cortex sessions index --path ~/.codex/sessions --force
 cortex sessions index --path ~/.gemini/tmp
 ```
 
-Path policy is intentionally narrow. Recursive `--path` scans are accepted only
-for known transcript roots (`~/.claude/projects`, `~/.codex/sessions`) or their
-children, plus `~/.gemini/tmp` for Gemini chat files; one explicit `.jsonl` file
-can be imported outside those roots.
-`--path /`, `--path $HOME`, and the repo root are rejected before walking, and
-symlinks are skipped. Directories are scanned only for supported transcript
-files, unsupported files are counted but not parsed, and JSONL files are streamed
-line-by-line with chunked SQLite transactions. Gemini chat files are imported
-from `~/.gemini/tmp/*/chats/session-*.json`; when only `projectHash` is present,
-the indexed project is `gemini://project/<hash>`. If storage guardrails cannot
-recover enough space, indexing fails before committing additional chunks.
+The known folders are `~/.claude/projects`, `~/.codex/sessions`, `~/.codex/worktrees`, `~/.gemini/tmp` and the 2 [Antigravity folders](SETUP.md#ai-transcript-roots). `--path` can be one of them, a folder inside, or one `.jsonl` file anywhere. Cortex refuses `/`, your home folder and its own source folder, and skips links.
 
-`--since TIME` skips files whose filesystem modification time is older than the
-RFC3339 timestamp. `--force` clears existing import identities and previously
-stored log rows for each scanned transcript path before reimporting, which is
-the right option after parser fixes or scrubber changes.
+It reads only chat files and counts the others. Gemini chats come from `~/.gemini/tmp/*/chats/session-*.json`. If such a file doesn't name its project, it is filed under `gemini://project/<hash>`. If the database is full and can't be cleaned up, reading stops.
+
+`--since TIME` skips files that haven't changed since then. `--force` removes what was saved from a file and reads it again. Use it after an update that reads chats better or removes secrets better.
 
 ### `cortex sessions add`
 
-Ingest one explicit transcript file.
+Read one chat file.
 
 ```bash
 cortex sessions add --file ~/.claude/projects/example/session.jsonl
 cortex sessions add --file ~/.codex/sessions/2026/05/14/session.jsonl --force
 ```
 
-`--force` reimports that one transcript from scratch without leaving duplicate
-log rows.
+`--force` reads that file again from the start, without leaving anything twice.
 
 ### `cortex sessions watch`
 
-Watch local Claude/Codex/Gemini transcript roots and index stable changed
-transcript files as they are written.
+Keep watching the chat folders on this machine, and read new lines as they are written.
 
 ```bash
 cortex sessions watch
@@ -634,16 +494,11 @@ cortex sessions watch --path ~/.gemini/tmp --no-initial-scan
 cortex sessions watch --debounce-ms 750 --settle-ms 500 --max-retries 5 --json
 ```
 
-The watcher is a host-local helper, not part of the Docker Compose runtime. It
-reuses the same scanner root policy, file support checks, checkpoints,
-append-offset indexing, duplicate suppression, parse-error persistence, and
-storage guardrails as `cortex sessions index` and `cortex sessions add`. The watcher only
-coalesces filesystem events, waits for files to stabilize, and retries
-transient parse/storage/file errors up to the configured cap.
+Run this on the machine with the chats, not in the container. It follows the same rules as `cortex sessions index`. It waits until a file stops changing before it reads it, and tries again a few times if that fails. To run it in the background, use [`cortex setup sessionswatch`](#cortex-setup-sessionswatch).
 
 ### `cortex sessions checkpoints`
 
-Inspect structured scanner checkpoints without opening SQLite directly.
+See which chat files Cortex read and how far.
 
 ```bash
 cortex sessions checkpoints --limit 20
@@ -651,39 +506,33 @@ cortex sessions checkpoints --errors --json
 cortex sessions checkpoints --missing
 ```
 
-The output shows source kind, imported record count, last successful checkpoint,
-missing-source status, parse error count, and the last parser/indexing error
-when present.
+For each file you see its kind, how many lines were saved, when last, whether the file is still there, and the last error.
 
 ### `cortex sessions errors`
 
-Inspect persisted transcript parser errors.
+See the lines of chat files that Cortex couldn't read.
 
 ```bash
 cortex sessions errors --limit 20
 cortex sessions errors --json
 ```
 
-Errors include source path, source kind, line number, timestamp, and a bounded
-scrubbed preview so parser failures can be investigated without opening the
-database directly.
+You see the file, its kind, the line number, the time and a short piece of the line without secrets.
 
 ### `cortex sessions prunecheckpoints`
 
-Remove checkpoints for transcript files that no longer exist.
+Forget chat files that no longer exist.
 
 ```bash
 cortex sessions prunecheckpoints --missing --dry-run
 cortex sessions prunecheckpoints --missing --limit 100
 ```
 
-Pruning is deliberately limited to `--missing` checkpoints. It removes scanner
-source metadata, import identities, and parse-error rows for missing files; it
-does not delete already imported log rows.
+This removes only the notes about missing files and their errors. The chats already saved from them stay.
 
 ### `cortex sessions doctor`
 
-Summarize the local AI indexing state.
+Check whether Cortex can read your chats.
 
 ```bash
 cortex sessions doctor
@@ -691,47 +540,33 @@ cortex sessions doctor --json
 cortex sessions doctor --strict-permissions --json
 ```
 
-The doctor reports the DB path in use, whether `~/.claude/projects` and
-`~/.codex/sessions` exist, whether they are readable/writable by the current
-user, owner uid/gid, mode, checkpoint counts, missing checkpoint counts,
-imported record count, parse error count, and the newest indexed transcript.
-Without `--strict-permissions`, this is a report-only command. With
-`--strict-permissions`, it exits non-zero when either transcript root is
-missing, unreadable, unwritable, or owned by another user.
+It shows which database is used, whether the chat folders exist and can be read and written, who owns them, how much was read, how much went wrong and which chat is the newest. Normally it only reports. With `--strict-permissions` it ends with an error when a chat folder is missing, can't be read or written, or belongs to someone else.
 
 ### `cortex sessions watchstatus`
 
-Inspect the supported user-systemd watcher without reading systemd internals by
-hand.
+See whether the background service that watches your chats is running.
 
 ```bash
 cortex sessions watchstatus
 cortex sessions watchstatus --json
 ```
 
-The status command reports `syslog-sessions-watch.service` active/enabled state, main
-PID, ExecStart, and the latest bounded journal lines. It uses the same user bus
-fallback as setup commands, so it still works from shells or tool environments
-that do not export `DBUS_SESSION_BUS_ADDRESS`.
+It shows whether `cortex-sessions-watch.service` is on, its process, what it starts, and its last log lines.
 
 ### `cortex sessions smokewatch`
 
-Run a bounded live smoke test of the host-local watcher. The command writes a
-temporary Claude transcript under `~/.claude/projects`, waits for the watcher to
-ingest it into the configured database, deletes the temp file, then waits for
-the missing-checkpoint pruner to clear scanner metadata.
+Test that service for real. Cortex writes a small test chat to `~/.claude/projects`, waits until it shows up in the database, deletes the file, and waits until Cortex forgets it again.
 
 ```bash
 cortex sessions smokewatch
 cortex sessions smokewatch --json
 ```
 
-This is a live command. It requires `syslog-sessions-watch.service` to be running and
-writing to the same `CORTEX_DB_PATH` used by the CLI process.
+`cortex-sessions-watch.service` has to run and use the same `CORTEX_DB_PATH`.
 
 ### `cortex ingest shell user`
 
-Backfill local, human-typed shell history into the main log corpus.
+Read your own shell history into Cortex.
 
 ```bash
 cortex ingest shell user index --path ~/.zsh_history
@@ -739,20 +574,11 @@ cortex ingest shell user index --path ~/.zsh_history --shell zsh --json
 cortex ingest shell user atuinindex --path ~/.local/share/atuin/history.db --json
 ```
 
-The importer currently supports zsh extended history lines in the
-`: <epoch>:<duration>;<command>` format. Plain history lines without timestamps
-are counted as skipped because they cannot be correlated reliably. Commands are
-scrubbed before storage, written with `source_kind="shell-history"`, and use
-`source_ip` identities shaped like `shell-history://<hostname>/<user>/<shell>`.
-Rows are deduped by source identity, timestamp, and scrubbed command text, and
-the importer records a private byte-offset cursor under the cortex state
-directory so repeated imports only read newly appended history.
+It reads zsh history in the form `: <epoch>:<duration>;<command>`, and Atuin's database. Lines without a time are skipped, because Cortex couldn't tell when they ran. Known kinds of secrets are removed first. The lines have `source_kind="shell-history"` and a `source_ip` such as `shell-history://<hostname>/<user>/<shell>`. Cortex remembers how far it read and saves nothing twice.
 
 ### `cortex ingest shell agent`
 
-Capture shell commands launched by agent tools, then ingest the private JSONL
-spool into SQLite (or forward it to a remote Cortex — see `--server`/`--token`
-below).
+Record the commands that AI agents run, and read them into Cortex or send them to another Cortex with `--server` and `--token`.
 
 ```bash
 cortex setup shell agent install
@@ -763,33 +589,17 @@ cortex ingest shell agent index --path ~/.local/state/cortex/agent-command.jsonl
 cortex ingest shell agent wrap --spool ~/.local/state/cortex/agent-command.jsonl -- cargo test
 ```
 
-The legacy `cortex ingest agent-command ...` grammar is removed. Use
-`cortex ingest shell agent index|wrap`.
+The older `cortex ingest agent-command ...` is gone. Use `cortex ingest shell agent index` or `wrap`.
 
-`CLAUDE_CODE_SHELL_PREFIX` is the Claude Code hook point for commands spawned by
-Claude Code, including Bash tool calls, hook commands, and stdio MCP server
-startup commands. The generated wrapper executes the original command, preserves
-stdio and exit code, then appends one scrubbed JSONL record. It removes
-`CLAUDE_CODE_SHELL_PREFIX` and sets an internal recursion guard for the child
-process so the wrapper does not wrap itself.
+Claude Code runs every command through the program in `CLAUDE_CODE_SHELL_PREFIX`: shell commands, hooks, and MCP servers it starts. Cortex's small wrapper runs the command as usual, with the same input, output and exit code, and then adds one line to a file. It takes care not to wrap itself.
 
-The wrapper does not capture environment variables, stdout, or stderr by
-default. Command strings are scrubbed for known token, secret flag, assignment,
-Authorization header, URL-userinfo, `curl -u`, and private-key forms before they
-reach the spool. The spool directory is created as `0700`, the spool file as
-`0600`, symlink paths are rejected, and import refuses group/world writable
-parents or spools. Wrapper appends and spool imports use the same advisory file
-lock; after a successful import the spool is truncated so repeated imports do
-not rescan already-ingested commands. Imported rows use
-`source_kind="agent-command"`, `facility`
-`agent`, `app_name`/`ai_tool` set to the agent name, `event_action="command"`,
-and `source_ip` identities shaped like
-`agent-command://<hostname>/<agent>/<session_id>`.
+It doesn't record environment variables or what a command prints. It removes known kinds of secrets from the command first: tokens, secret flags and settings, `Authorization` headers, names and passwords in addresses, `curl -u` and private keys. Only you can read the file (`0600`) and its folder (`0700`). Cortex refuses links, and files or folders that others can write to. After reading, it empties the file, so nothing is read twice.
+
+The lines have `source_kind="agent-command"`, `facility` `agent`, the agent's name as `app_name` and `ai_tool`, `event_action="command"`, and a `source_ip` such as `agent-command://<hostname>/<agent>/<session_id>`.
 
 ### `cortex setup sessionswatch`
 
-Install, remove, or inspect the supported host-local user-systemd watcher for
-near-real-time transcript ingestion.
+Set up the background service that watches your AI chats, on Linux with systemd.
 
 ```bash
 cortex setup sessionswatch install
@@ -797,22 +607,9 @@ cortex setup sessionswatch check --json
 cortex setup sessionswatch remove
 ```
 
-Install resolves an absolute `cortex` binary and a concrete SQLite DB path,
-writes a private environment file under `~/.config/cortex/`, runs one
-initial `cortex sessions index --json` phase, disables the older polling timer, and
-starts `syslog-sessions-watch.service` with `cortex sessions watch --no-initial-scan
---json`. The helper is intentionally outside the container because it must read
-host-local Claude/Codex/Gemini transcript files; Docker Compose remains the
-server/query deployment. Remove events from watched transcript files trigger a
-bounded missing-checkpoint prune pass, which keeps scanner/checkpoint metadata
-from accumulating entries for deleted local session files without deleting
-already imported log rows.
+Install finds the `cortex` program and the database, writes its settings to `~/.config/cortex/`, reads all chats once, and starts `cortex-sessions-watch.service`. It turns off the older timer, so nothing is read twice. It runs on the machine itself and not in the container, because that is where your chats are. When a chat file is deleted, Cortex forgets the file but keeps what it saved from it.
 
-Initial-index transcript data quality issues are warnings, not install-blocking
-errors. The setup JSON includes `blocking_errors`, `data_quality_warnings`,
-`service_enabled`, and `watcher_healthy` so automation can distinguish a broken
-watcher from historical transcript cleanup work. When data-quality warnings are
-reported, inspect them with:
+Lines in old chats that can't be read give a warning and don't stop the install. In the JSON answer, `blocking_errors`, `data_quality_warnings`, `service_enabled` and `watcher_healthy` tell a broken service from old chats with problems. To look into the warnings:
 
 ```bash
 cortex sessions errors --limit 20
@@ -820,15 +617,11 @@ cortex sessions checkpoints --errors
 cortex sessions index --json
 ```
 
-Storage-blocked writes, invalid JSON from the indexer, command failures, stale
-unit content, permission failures, and failed `systemctl enable --now` phases
-remain blocking errors. Installing the watch service disables the older
-`syslog-sessions-index.timer` to avoid duplicate background ingestion loops.
+Install does stop when the database is full, a command fails, files can't be read or written, or systemd can't start the service.
 
 ### `cortex setup debugwrapper`
 
-Install, remove, or inspect the host-local debug wrapper at
-`~/.local/bin/cortex`.
+For people who work on Cortex: make `~/.local/bin/cortex` always run the newest code.
 
 ```bash
 cortex setup debugwrapper install
@@ -836,17 +629,11 @@ cortex setup debugwrapper check --json
 cortex setup debugwrapper remove
 ```
 
-The wrapper is intentionally machine-local. It `cd`s into the configured repo
-or worktree, builds `cargo build --bin cortex` into `.cache/cargo`, then execs
-the fresh debug binary. For non-server commands it defaults Docker ingest off
-and bearer auth mode on, so regular CLI checks do not accidentally start
-container-log ingestion or OAuth-only config paths. Override the source checkout
-with `CORTEX_REPO=/path/to/cortex cortex ...`.
+It goes to the source folder, builds with `cargo build --bin cortex` into `.cache/cargo` and starts the result. For everything but the server, it turns Docker collection off and uses a fixed token, so a quick test doesn't start collecting. To use another source folder: `CORTEX_REPO=/path/to/cortex cortex ...`.
 
 ### `cortex setup debugcompose`
 
-Install, remove, or inspect the local debug Compose override under
-`~/.cortex/compose/docker-compose.override.yml`.
+For people who work on Cortex: make the container use your own code. This manages `~/.cortex/compose/docker-compose.override.yml`.
 
 ```bash
 cortex setup debugcompose install
@@ -854,45 +641,31 @@ cortex setup debugcompose check --json
 cortex setup debugcompose remove
 ```
 
-The override is machine-local. It points the canonical Docker Compose project at
-the current repo/worktree and builds the `cortex:local-debug` image with the
-debug profile. This keeps `docker compose up -d --build` aligned with the same
-code that the host debug wrapper builds. Existing setup environments may still
-carry the legacy `COMPOSE_PROJECT_NAME=syslog-jmagar-lab` for container-label
-compatibility; use `cortex compose ...` when possible because it resolves the
-live owner before mutating the stack.
+`docker compose up -d --build` then builds the image `cortex:local-debug` from your source folder. Use `cortex compose ...` where you can, because it finds the right Compose project first. Older setups can still have another `COMPOSE_PROJECT_NAME`.
 
 ### `cortex setup doctor`
 
-Run the repo-owned local setup checks as one command.
+Run all checks of a setup on a machine where you work on Cortex.
 
 ```bash
 cortex setup doctor
 cortex setup doctor --json
 ```
 
-The doctor checks setup directories, `.env`, Compose assets, the debug wrapper,
-the debug Compose override, transcript-root permissions, disabled legacy index
-timer state, active/enabled watcher state, and container freshness via
-`scripts/check-runtime-current.sh --allow-local-image`.
+It checks the folders, `.env`, the Compose files, the 2 helpers above, whether the chat folders can be read, the background service, and whether the container runs the current code (`scripts/check-runtime-current.sh --allow-local-image`).
 
 ### `cortex update`
 
-Update an already-configured Cortex deployment. Configure the update profile
-once:
+Update your server and the agents on your other machines. Tell Cortex once where they are:
 
 ```bash
 cortex update config server --host nashost --home /mnt/cache/appdata/cortex
 cortex update config clients --hosts devhost,backuphost,edgehost --target https://cortex.example.invalid --docker
 ```
 
-The profile lives at `~/.cortex/deployments.toml` by default. A successful
-`cortex setup deploy remote --home PATH HOST` also records the server profile,
-so a one-off low-level deploy can seed future `cortex update server` runs.
-Re-running `cortex update config clients` replaces the host list and preserves
-any omitted saved `--target`, `--docker`, or `--journald` choices.
+This is saved in `~/.cortex/deployments.toml`. A successful `cortex setup deploy remote --home PATH HOST` saves the server too. If you run `cortex update config clients` again, the list of machines is replaced, and a `--target`, `--docker` or `--journald` you leave out stays as it was.
 
-After the profile exists, dry-run before live updates:
+See what would happen first, then update:
 
 ```bash
 cortex update --dry-run
@@ -902,21 +675,13 @@ cortex update clients --dry-run
 cortex update clients
 ```
 
-`cortex update` defaults to `all`: it updates the configured server first, then
-updates configured host-agent clients. `clients` and `agents` are aliases; both
-refer to the host-local Cortex agents that forward logs, heartbeats, sessions,
-shell history, and command events into the server. Client dry-runs resolve the
-local binary and probe each configured host over SSH without deploying.
-Live client updates preserve the existing remote heartbeat-agent env before
-reinstalling. Because this is an update path for already configured agents, it
-fails if the remote agent token cannot be read/preserved; use
-`cortex setup deploy agent --heartbeat-token-file PATH` to seed or repair a client without exposing the token in process arguments.
+`cortex update` does the server first and then the other machines. `clients` and `agents` mean the same: the machines that send data to your server. With `--dry-run`, Cortex connects to each over SSH and looks, but changes nothing.
+
+An update keeps the settings of each agent. If it can't read an agent's token, it stops. Then put the token in a file and use `cortex setup deploy agent --heartbeat-token-file PATH`, so that it doesn't show on the command line.
 
 ### `cortex setup deploy`
 
-Run the Compose-backed deployment workflow using operator-facing names.
-`preflight` and `local` call the same setup engine as `cortex setup check`
-and `cortex setup repair`; `remote` uses SSH plus the shared setup assets.
+Install or repair the server in Docker, on this machine or another.
 
 ```bash
 cortex setup deploy preflight
@@ -928,25 +693,15 @@ cortex setup deploy remote --home /mnt/cache/appdata/cortex nashost
 cortex setup deploy remote nashost --json
 ```
 
-`setup deploy preflight` and `setup deploy local --dry-run` do not mutate Docker state.
-`setup deploy local` repairs `~/.cortex/.env`, rewrites managed Compose assets,
-pulls the configured image, starts the stack, and checks `/health`.
-`setup deploy remote` uses SSH and Docker Compose on the target host. Non-dry-run
-remote deploy writes/replaces `.env`, the managed Compose YAML, and
-`config/Dockerfile` under the selected remote home. The default remote home is
-`~/.cortex`; use `--home PATH` for hosts whose runtime is stored elsewhere, such
-as nashost's `/mnt/cache/appdata/cortex`. Non-dry-run remote deploy preserves
-existing remote env values from `<home>/.env` or legacy `<home>/compose/.env`
-but deliberately drops `CORTEX_VERSION` so the release-managed Compose template
-owns the image tag. After migrating a legacy compose-local env file, remote
-deploy archives it as `<home>/compose/.env.legacy`; `<home>/.env` is the
-canonical runtime env. It is CLI-only, requires an explicit host argument, and
-does not add REST or MCP deploy mutation surfaces.
+- `preflight` and `local --dry-run` only look and change nothing in Docker. `preflight` is the same as `cortex setup check`.
+- `local` is the same as `cortex setup repair`. It repairs `~/.cortex/.env`, writes the Compose files again, gets the image, starts it and checks `/health`.
+- `remote` does that on another machine over SSH. Without `--dry-run` it replaces `.env`, the Compose file and `config/Dockerfile` in Cortex's folder there. That is `~/.cortex`, or the folder you give with `--home PATH`.
+
+`remote` keeps the settings in `<home>/.env` or in the older `<home>/compose/.env`, except `CORTEX_VERSION`, because the Compose file decides the version. An older `compose/.env` is moved to `<home>/.env`, and the old file stays as `<home>/compose/.env.legacy`. You always have to name the machine. This can't be done over REST or MCP.
 
 ### `cortex setup sessionstimer`
 
-Install, remove, or inspect the optional host-local user-systemd polling
-fallback that periodically runs `cortex sessions index`.
+An older way to read AI chats in the background: a timer that runs `cortex sessions index` now and then.
 
 ```bash
 cortex setup sessionstimer install
@@ -954,95 +709,77 @@ cortex setup sessionstimer check --json
 cortex setup sessionstimer remove
 ```
 
-This helper is intentionally not part of the Docker container. It scans
-host-local transcript roots (`~/.claude/projects`, `~/.codex/sessions`,
-`~/.gemini/tmp`) using a
-host `cortex` binary, then writes to the configured SQLite DB. Prefer
-`cortex setup sessionswatch install` for normal use; the watcher install
-disables this timer to avoid duplicate background ingestion loops.
+Use [`cortex setup sessionswatch`](#cortex-setup-sessionswatch) if you can. It turns this timer off, so nothing is read twice. The timer also runs on the machine itself and not in the container.
 
 ### `cortex doctor binary`
 
-Check whether the shell binary and running container line up with this repo.
+Check whether the `cortex` command, the running container and the source code are the same version.
 
 ```bash
 cortex doctor binary
 cortex doctor binary --json
 ```
 
-The doctor reports the current executable, `cortex` resolved from `PATH`, repo
-version, container version when Docker is available, and the result of
-`scripts/check-runtime-current.sh`.
+You see the program that is running, the `cortex` your shell finds, the version of the source code, the version of the container if Docker runs, and the result of `scripts/check-runtime-current.sh`. If they don't match, the command ends with an error.
 
-For a one-command live check of the AI transcript workflow, run:
+To test reading AI chats for real:
 
 ```bash
 bash scripts/smoke-ai.sh
 bash scripts/smoke-ai-mcp.sh
 ```
 
-The smoke scripts resolve `CORTEX_BIN` first, then `cortex` on `PATH`, then the
-repo-local debug binary at `target/debug/cortex`.
+The scripts use the program in `CORTEX_BIN`, or else the `cortex` your shell finds, or else a debug build in the source folder.
 
-With `syslog-sessions-watch.service` installed, new transcript lines usually become
-searchable within a few seconds of the writer closing or flushing the file.
-Imported transcript messages are scrubbed for known credential/token patterns
-before storage and FTS indexing, but scrubbing is best-effort. Raw log actions
-can still expose scrubbed AI messages and local `ai_transcript_path` values, so
-do not expose the database or MCP endpoint to clients that should not see local
-AI session content.
+With `cortex-sessions-watch.service`, you can usually search new chat lines a few seconds after they are written. Cortex removes known kinds of passwords and tokens before it saves them, but it can miss some. Anyone who can read the database or use the MCP tool can read your chats and see where the files are. So don't give access to people who shouldn't.
 
 ### `cortex correlate events`
 
-Find related events around a reference timestamp. Results are grouped by host.
-`--reference-time` or `--query` is required. If `--reference-time` is omitted,
-the anchor is derived from the top AI-transcript session matching `--query`
-(the matched session is included in the response as `matched_session`).
+See what all your machines logged around a moment. Give a time, or words with `--query`. With words alone, Cortex finds the AI session that fits best and uses its time. That session is in the answer as `matched_session`.
 
 ```bash
 cortex correlate events --reference-time 2026-01-01T12:00:00Z --window-minutes 10
 cortex correlate events 2026-01-01T12:00:00Z --severity-min err --query timeout --limit 50
-cortex correlate events --query "qbittorrent keeps dying"  # anchor derived from AI session search
+cortex correlate events --query "qbittorrent keeps dying"  # finds the time in your AI sessions
 ```
 
 Flags:
 
-| Flag | Description |
+| Flag | What it does |
 | --- | --- |
-| positional reference time | RFC3339 center timestamp |
-| `--reference-time TIME` | RFC3339 center timestamp. Required unless `--query` is given. |
-| `--window-minutes N` | Minutes before and after the reference time |
-| `--severity-min LEVEL` | Minimum severity to include |
-| `--host HOST` | Exact claimed hostname filter |
-| `--source SOURCE` | Exact source identifier filter |
-| `--query FTS` | FTS5 query filtering correlated logs; also used to derive `--reference-time` via AI-session search when it's omitted |
-| `--limit N` | Maximum total events |
-| `--json` | Print JSON response |
+| the time | The moment to look at, as a full time (RFC3339) |
+| `--reference-time TIME` | The same. Needed unless you give `--query` |
+| `--window-minutes N` | Minutes before and after it |
+| `--severity-min LEVEL` | Only this severity and worse |
+| `--host HOST` | Only this machine, by the name it gives itself |
+| `--source SOURCE` | Only this source, such as `10.0.0.5:514` or `docker://...` |
+| `--query FTS` | Only lines with these words. Without a time, also used to find one in your AI sessions |
+| `--limit N` | How many lines at most |
+| `--json` | Answer as JSON |
 
 ### `cortex state host`
 
-Return the latest bounded heartbeat state for one host. A bare positional
-argument is a hostname (shorthand for `--host`).
+See how one machine was doing in its last health report: load, memory, disks and more.
 
 ```bash
-cortex state host nashost          # bare positional → --host nashost
+cortex state host nashost          # the same as --host nashost
 cortex state host --host-id host-a --limit 5 --json
 ```
 
 Flags:
 
-| Flag | Description |
+| Flag | What it does |
 | --- | --- |
-| positional `HOST` | Hostname — shorthand for `--host` |
-| `--host-id ID` | Authoritative heartbeat host identity |
-| `--host HOST` | Self-reported hostname fallback (must resolve to one host) |
-| `--since TIME` | Minimum `sampled_at` timestamp (ISO 8601) |
-| `--limit N` | Number of samples (default 1, max 100) |
-| `--json` | Print JSON response |
+| `HOST` | The same as `--host` |
+| `--host-id ID` | The machine's fixed ID from its health reports |
+| `--host HOST` | The machine's name, if only one has it |
+| `--since TIME` | Only reports from this time on |
+| `--limit N` | How many reports (1 unless you say otherwise, up to 100) |
+| `--json` | Answer as JSON |
 
 ### `cortex state fleet`
 
-Print a fleet-wide heartbeat snapshot with pressure flags and summary counts.
+See how all your machines are doing, and which are in trouble.
 
 ```bash
 cortex state fleet
@@ -1051,17 +788,16 @@ cortex state fleet --exclude-ok --sort freshness --json
 
 Flags:
 
-| Flag | Description |
+| Flag | What it does |
 | --- | --- |
-| `--exclude-ok` | Omit hosts whose status is `ok` |
-| `--include-ok` | Include `ok` hosts (default) |
-| `--sort ORDER` | `pressure` (default), `freshness`, or `hostname` |
-| `--json` | Print JSON response |
+| `--exclude-ok` | Leave out machines that are `ok` |
+| `--include-ok` | Show them too (default) |
+| `--sort ORDER` | By `pressure` (most trouble first, default), `freshness` or `hostname` |
+| `--json` | Answer as JSON |
 
 ### `cortex correlate state`
 
-Correlate non-AI logs with per-host heartbeat window summaries around a
-reference time. Bounded by default; never performs a full-history scan.
+See the logs around a moment next to how the machines were doing then.
 
 ```bash
 cortex correlate state --reference-time 2026-01-01T12:00:00Z --window-minutes 10
@@ -1070,19 +806,18 @@ cortex correlate state --reference-time 2026-01-01T12:00:00Z --host nashost --se
 
 Flags:
 
-| Flag | Description |
+| Flag | What it does |
 | --- | --- |
-| `--reference-time TIME` | RFC3339 center timestamp (required) |
-| `--window-minutes N` | Minutes before and after (default 10, max 120) |
-| `--host HOST` | host_id or unique hostname; omit for bounded cross-host plan |
-| `--severity-min LEVEL` | Minimum log severity (default `info`) |
-| `--limit N` | Maximum log rows per host (default 100, max 500) |
-| `--json` | Print JSON response |
+| `--reference-time TIME` | The moment to look at, as a full time (RFC3339). Needed |
+| `--window-minutes N` | Minutes before and after (10 unless you say otherwise, up to 120) |
+| `--host HOST` | Only this machine, by ID or name. Without it, several machines |
+| `--severity-min LEVEL` | Only this severity and worse (`info` unless you say otherwise) |
+| `--limit N` | Lines for each machine (100 unless you say otherwise, up to 500) |
+| `--json` | Answer as JSON |
 
 ### `cortex entity`
 
-Resolve a derived graph entity by canonical type/key or by alias. Ambiguous
-aliases return candidates instead of silently choosing one.
+Find a machine, service or other thing on the map. If a name fits several, you get them all to choose from.
 
 ```bash
 cortex entity host nashost
@@ -1092,30 +827,24 @@ cortex entity service_instance nashost/plex
 cortex entity --alias-type hostname --alias-key nashost
 ```
 
-Canonical service identity is `logical_service` (`plex`) plus
-`service_instance` (`nashost/plex`). Legacy nested service identities such as
-`nashost:plex` or `nashost:plex:plex` are rejected with
-`rejected_legacy_shape`.
+A service has two names: `logical_service` is the service in general (`plex`), and `service_instance` is the one on a certain machine (`nashost/plex`). The older forms `nashost:plex` and `nashost:plex:plex` are refused with `rejected_legacy_shape`.
 
 Flags:
 
-| Flag | Description |
+| Flag | What it does |
 | --- | --- |
-| positional `TYPE KEY` | Exact graph entity type and key |
-| positional `TYPE:KEY` | Forgiving exact lookup form |
-| `--alias-type TYPE` | Alias type such as `hostname` or `heartbeat_host_id` |
-| `--alias-key KEY` | Alias value to resolve |
-| `--limit N` | Alias candidate cap |
-| `--evidence-sample-limit N` | Accepted for response metadata symmetry |
-| `--payload-budget BYTES` | Approximate response payload budget |
-| `--json` | Print shared structured response |
+| `TYPE KEY` | The kind and the name |
+| `TYPE:KEY` | The same in one word |
+| `--alias-type TYPE` | Look for another kind of name, such as `hostname` or `heartbeat_host_id` |
+| `--alias-key KEY` | That name |
+| `--limit N` | How many to choose from at most |
+| `--evidence-sample-limit N` | Changes nothing here |
+| `--payload-budget BYTES` | How large the answer may be, about |
+| `--json` | Answer as JSON |
 
 ### `cortex graph around`
 
-Return a bounded one-hop neighborhood for a graph entity. Human output includes
-relationship type, source/destination entity summaries, confidence/trust,
-reason, evidence counts, safe samples, projection status, truncation reason,
-and follow-up commands.
+See everything directly connected to one thing on the map, how sure Cortex is of each link, why, and which logs show it.
 
 ```bash
 cortex graph around host nashost
@@ -1125,31 +854,24 @@ cortex graph around service_instance nashost/plex
 cortex graph around --entity-id 42 --json
 ```
 
-Service topics use `logical_service:plex` / `service_instance:nashost/plex`;
-`nashost:plex` and `nashost:plex:plex` return `rejected_legacy_shape`.
-
 Flags:
 
-| Flag | Description |
+| Flag | What it does |
 | --- | --- |
-| positional `TYPE KEY` | Entity to expand |
-| positional `TYPE:KEY` | Forgiving entity form |
-| `--entity-id ID` | Exact graph entity id to expand |
-| `--alias-type TYPE` | Alias type for resolving the starting entity |
-| `--alias-key KEY` | Alias value for resolving the starting entity |
-| `--depth 1` | V1 supports one-hop only |
-| `--limit N` | Relationship cap |
-| `--evidence-sample-limit N` | Safe evidence samples per relationship |
-| `--payload-budget BYTES` | Approximate response payload budget |
-| `--json` | Print shared structured response |
+| `TYPE KEY` | What to look at |
+| `TYPE:KEY` | The same in one word |
+| `--entity-id ID` | Its number on the map |
+| `--alias-type TYPE` | Find it by another kind of name |
+| `--alias-key KEY` | That other name |
+| `--depth 1` | Only direct links, for now |
+| `--limit N` | How many links at most |
+| `--evidence-sample-limit N` | Examples of logs for each link |
+| `--payload-budget BYTES` | How large the answer may be, about |
+| `--json` | Answer as JSON |
 
 ### `cortex graph explain`
 
-Generate a deterministic evidence-backed explanation over bounded graph
-chains. Human output includes conservative confidence, cited relationship and
-evidence ids, missing evidence, open questions, projection status, truncation
-reason, and follow-up graph commands. Low-confidence output avoids causal
-claims.
+Get an explanation of how things hang together, step by step, with the logs behind each step. Cortex also says what it doesn't know. When it isn't sure, it doesn't claim that one thing caused another. No AI is used.
 
 ```bash
 cortex graph explain host nashost
@@ -1159,26 +881,23 @@ cortex graph explain --entity-id 42 --json
 
 Flags:
 
-| Flag | Description |
+| Flag | What it does |
 | --- | --- |
-| positional `TYPE KEY` | Entity to explain |
-| positional `TYPE:KEY` | Forgiving entity form |
-| `--entity-id ID` | Exact graph entity id to explain |
-| `--alias-type TYPE` | Alias type for resolving the starting entity |
-| `--alias-key KEY` | Alias value for resolving the starting entity |
-| `--depth N` | Explanation expansion depth, default 2, hard max 3 |
-| `--beam-width N` | Relationships fetched per frontier entity |
-| `--max-chains N` | Total candidate chain cap |
-| `--evidence-sample-limit N` | Safe evidence samples per relationship |
-| `--payload-budget BYTES` | Approximate response payload budget |
-| `--json` | Print shared structured response |
+| `TYPE KEY` | What to explain |
+| `TYPE:KEY` | The same in one word |
+| `--entity-id ID` | Its number on the map |
+| `--alias-type TYPE` | Find it by another kind of name |
+| `--alias-key KEY` | That other name |
+| `--depth N` | How many steps to follow (2 unless you say otherwise, up to 3) |
+| `--beam-width N` | How many links to follow from each thing |
+| `--max-chains N` | How many explanations at most |
+| `--evidence-sample-limit N` | Examples of logs for each link |
+| `--payload-budget BYTES` | How large the answer may be, about |
+| `--json` | Answer as JSON |
 
 ### `cortex graph evidence`
 
-Inspect the proof row behind one graph evidence id. Human output includes the
-evidence id, owning relationship id, readable source/destination endpoints,
-reason, trust, confidence, source ids, bounded source-log summary when present,
-safe excerpt, metadata path, and follow-up graph/log commands.
+See what is behind one link on the map. Take the number from `graph around` or `graph explain`.
 
 ```bash
 cortex graph evidence 12345
@@ -1187,20 +906,17 @@ cortex graph evidence 12345 --json
 
 Flags:
 
-| Flag | Description |
+| Flag | What it does |
 | --- | --- |
-| positional `EVIDENCE_ID` | `graph_relationship_evidence.id` to inspect |
-| `--payload-budget BYTES` | Approximate response payload budget |
-| `--json` | Print shared structured response |
+| `EVIDENCE_ID` | The number of the evidence |
+| `--payload-budget BYTES` | How large the answer may be, about |
+| `--json` | Answer as JSON |
 
-`source_log_summary` never includes the raw syslog frame or full
-`metadata_json`. When a source log id points at a retained-out/deleted row,
-the response keeps the evidence, relationship, and endpoint summaries while
-returning `source_log_summary: null` and `missing_source_reason`.
+The answer never has the whole original log line. If that line was deleted in the meantime, you still see the link and what it was based on, `source_log_summary` is empty, and `missing_source_reason` says why.
 
 ### `cortex stats`
 
-Print database and storage guardrail metrics.
+See how many logs there are, how big the database is and how much space is left.
 
 ```bash
 cortex stats
@@ -1209,32 +925,29 @@ cortex stats --json
 
 ### `cortex db status`
 
-Print SQLite maintenance state for the configured database.
+See the state of the database file.
 
 ```bash
 cortex db status
 cortex db status --json
 ```
 
-The status includes page counts, freelist count, page size, logical and physical
-database size, WAL/SHM sidecar sizes when present, journal mode, auto-vacuum
-mode, and no integrity scan. Use `cortex db integrity` for the full SQLite
-integrity check on large databases.
+You see its size, free space inside it, the write-ahead log and a few SQLite settings. It doesn't check whether the file is healthy. For that, use `cortex db integrity`.
 
 ### `cortex db integrity`
 
-Run `PRAGMA integrity_check` against the configured database.
+Check whether the database file is healthy. With a large database this takes a while. `--quick` does a shorter check.
 
 ```bash
 cortex db integrity
 cortex db integrity --json
 ```
 
-The command exits non-zero if SQLite reports anything other than `ok`.
+If anything isn't `ok`, the command ends with an error.
 
 ### `cortex db checkpoint`
 
-Run a WAL checkpoint.
+Move what is in SQLite's write-ahead log into the database file.
 
 ```bash
 cortex db checkpoint
@@ -1242,12 +955,11 @@ cortex db checkpoint --mode full
 cortex db checkpoint --mode truncate --json
 ```
 
-Supported modes are `passive`, `full`, `restart`, and `truncate`. The command
-exits non-zero if SQLite reports the checkpoint as busy.
+`--mode` is `passive`, `full`, `restart` or `truncate`. If the database is busy, the command ends with an error.
 
 ### `cortex db vacuum`
 
-Run SQLite vacuum maintenance.
+Give unused space in the database file back to the disk.
 
 ```bash
 cortex db vacuum
@@ -1255,12 +967,11 @@ cortex db vacuum --pages 5000
 cortex db vacuum --full
 ```
 
-The default is `PRAGMA incremental_vacuum(1000)`. `--full` runs `VACUUM` and can
-take longer on large databases.
+Normally it gives back 1,000 pages at a time. `--full` rewrites the whole file, which can take long with a large database.
 
 ### `cortex db backup`
 
-Create a WAL-safe SQLite backup using the `sqlite3` CLI `.backup` command.
+Make a backup that is safe while Cortex is running. It uses the `sqlite3` program.
 
 ```bash
 cortex db backup
@@ -1268,14 +979,11 @@ cortex db backup --output ~/.cortex/backups
 cortex db backup --output /tmp/syslog-copy.db --json
 ```
 
-When `--output` is a directory or omitted, the command writes a timestamped
-`syslog-YYYY-MM-DD-HHMMSS.db` backup. When `--output` has a file extension, it
-is used as the exact destination file.
+If `--output` is a folder, or you leave it out, the file is named after the date and time. If it ends in something like `.db`, that is the name of the file.
 
 ### `cortex compose`
 
-Diagnose and manage the Docker Compose deployment without opening the SQLite
-database.
+Look after the Cortex container. This doesn't open the database.
 
 ```bash
 cortex compose doctor
@@ -1287,98 +995,82 @@ cortex compose logs --tail 20
 cortex compose down --yes
 ```
 
-Common target flags:
+Flags for all of them:
 
-| Flag | Description |
+| Flag | What it does |
 | --- | --- |
-| `--compose-file FILE` | Explicit Compose file |
-| `--project-dir DIR` | Explicit Compose project directory |
-| `--project-name NAME` | Compose project name, only safe with a file/dir or live labels |
-| `--service NAME` | Compose service name, default `cortex` |
-| `--container NAME` | Container name, default `cortex` |
-| `--json` | Print JSON response |
+| `--compose-file FILE` | Use this Compose file |
+| `--project-dir DIR` | Use this folder |
+| `--project-name NAME` | The project's name. Works only together with a file or folder, or with a running container |
+| `--service NAME` | The service, `cortex` unless you say otherwise |
+| `--container NAME` | The container, `cortex` unless you say otherwise |
+| `--json` | Answer as JSON |
 
-Mutation flags:
+Flags for commands that change something:
 
-| Flag | Description |
+| Flag | What it does |
 | --- | --- |
-| `--dry-run` | Resolve and preflight without running Docker |
-| `--allow-cwd-target` | Permit cwd `docker-compose.yml` fallback for mutation |
-| `--yes` | Required for non-interactive destructive `down` |
+| `--dry-run` | Only show what would happen |
+| `--allow-cwd-target` | Allow the `docker-compose.yml` in the folder you are in |
+| `--yes` | Needed for `down` |
 
-`cortex compose` refuses ambiguous target discovery, mismatched requested
-project/service selectors, cwd fallback without confirmation,
-project-name-only mutations, missing Compose files, legacy service conflicts,
-non-target listeners on syslog ports, and destructive service stop without
-`--yes`. `down` is intentionally service-scoped (`docker compose stop
-cortex`), not a project-wide `docker compose down`.
+Cortex stops when it can't tell for sure which container you mean, when a Compose file is missing, when an old service is in the way, or when another program uses the syslog port. `down` stops only Cortex (`docker compose stop cortex`), not everything else in the project.
 
 ## Relationship to MCP
 
-The direct CLI and MCP tool share the same business layer. Transport adapters
-own argument parsing and rendering; shared defaults, limits, validation, audit
-identity, and safety policy belong in `CortexService` or service-owned request
-models.
+The command line and the MCP tool use the same code underneath, so they give the same answers and follow the same limits. This is which command goes with which action:
 
-| CLI command | MCP action |
+| Command | MCP action |
 | --- | --- |
-| `cortex search` | `cortex` with `action="search"` |
-| `cortex filter` | `cortex` with `action="filter"` |
-| `cortex tail` | `cortex` with `action="tail"` |
-| `cortex analysis errors` | `cortex` with `action="errors"` |
-| `cortex hosts` | `cortex` with `action="hosts"` |
-| `cortex sessions` | `cortex` with `action="sessions"` |
-| `cortex sessions search` | `cortex` with `action="search_sessions"` |
-| `cortex sessions abuse` | `cortex` with `action="abuse"` |
-| `cortex sessions incidents` | `cortex` with `action="abuse_incidents"` |
-| `cortex sessions investigate` | `cortex` with `action="abuse_investigate"` |
-| `cortex sessions correlate` | `cortex` with `action="ai_correlate"` |
-| `cortex sessions blocks` | `cortex` with `action="usage_blocks"` |
-| `cortex sessions context` | `cortex` with `action="project_context"` |
-| `cortex sessions tools` | `cortex` with `action="list_ai_tools"` |
-| `cortex sessions projects` | `cortex` with `action="list_ai_projects"` |
-| `cortex sessions similar` | `cortex` with `action="similar_incidents"` |
-| `cortex sessions incidentcontext` | `cortex` with `action="incident_context"` |
-| `cortex sessions skills` | `cortex` with `action="skill_events"` |
-| `cortex sessions mcpevents` | `cortex` with `action="mcp_events"` |
-| `cortex correlate events` | `cortex` with `action="correlate"` |
-| `cortex state host` | `cortex` with `action="host_state"` |
-| `cortex state fleet` | `cortex` with `action="fleet_state"` |
-| `cortex correlate state` | `cortex` with `action="correlate_state"` |
-| `cortex apps` | `cortex` with `action="apps"` |
-| `cortex artifactevents` | `cortex` with `action="artifact_evidence"` |
-| `cortex hosts sources` | `cortex` with `action="source_ips"` |
-| `cortex timeline` | `cortex` with `action="timeline"` |
-| `cortex analysis patterns` | `cortex` with `action="patterns"` |
-| `cortex context` | `cortex` with `action="context"` |
-| `cortex get` | `cortex` with `action="get"` |
-| `cortex stats ingestrate` | `cortex` with `action="ingest_rate"` |
-| `cortex hosts silent` | `cortex` with `action="silent_hosts"` |
-| `cortex state clockskew` | `cortex` with `action="clock_skew"` |
-| `cortex analysis anomalies` | `cortex` with `action="anomalies"` |
-| `cortex analysis compare` | `cortex` with `action="compare"` |
-| `cortex alerts signatures` | `cortex` with `action="unaddressed_errors"` |
-| `cortex alerts signatures ack` | `cortex` with `action="ack_error"` |
-| `cortex alerts signatures unack` | `cortex` with `action="unack_error"` |
-| `cortex alerts notifications` | `cortex` with `action="notifications_recent"` |
-| `cortex alerts notifications test` | `cortex` with `action="notifications_test"` |
-| `cortex stats` | `cortex` with `action="stats"` |
-| `cortex compose status` | `cortex` with `action="compose_status"` (redacted read-only projection only) |
-| `cortex compose doctor` | `cortex` with `action="compose_doctor"` (redacted read-only projection only) |
+| `cortex search` | `search` |
+| `cortex filter` | `filter` |
+| `cortex tail` | `tail` |
+| `cortex analysis errors` | `errors` |
+| `cortex hosts` | `hosts` |
+| `cortex sessions` | `sessions` |
+| `cortex sessions search` | `search_sessions` |
+| `cortex sessions abuse` | `abuse` |
+| `cortex sessions incidents` | `abuse_incidents` |
+| `cortex sessions investigate` | `abuse_investigate` |
+| `cortex sessions correlate` | `ai_correlate` |
+| `cortex sessions blocks` | `usage_blocks` |
+| `cortex sessions context` | `project_context` |
+| `cortex sessions tools` | `list_ai_tools` |
+| `cortex sessions projects` | `list_ai_projects` |
+| `cortex sessions similar` | `similar_incidents` |
+| `cortex sessions incidentcontext` | `incident_context` |
+| `cortex sessions skills` | `skill_events` |
+| `cortex sessions mcpevents` | `mcp_events` |
+| `cortex correlate events` | `correlate` |
+| `cortex state host` | `host_state` |
+| `cortex state fleet` | `fleet_state` |
+| `cortex correlate state` | `correlate_state` |
+| `cortex apps` | `apps` |
+| `cortex artifactevents` | `artifact_evidence` |
+| `cortex hosts sources` | `source_ips` |
+| `cortex timeline` | `timeline` |
+| `cortex analysis patterns` | `patterns` |
+| `cortex context` | `context` |
+| `cortex get` | `get` |
+| `cortex stats ingestrate` | `ingest_rate` |
+| `cortex hosts silent` | `silent_hosts` |
+| `cortex state clockskew` | `clock_skew` |
+| `cortex analysis anomalies` | `anomalies` |
+| `cortex analysis compare` | `compare` |
+| `cortex alerts signatures` | `unaddressed_errors` |
+| `cortex alerts signatures ack` | `ack_error` |
+| `cortex alerts signatures unack` | `unack_error` |
+| `cortex alerts notifications` | `notifications_recent` |
+| `cortex alerts notifications test` | `notifications_test` |
+| `cortex stats` | `stats` |
+| `cortex compose status` | `compose_status` (shows less, and changes nothing) |
+| `cortex compose doctor` | `compose_doctor` (shows less, and changes nothing) |
 
-The MCP-only `status` and `help` actions are runtime/protocol helpers, not
-direct database queries. Compose mutations (`up`, `down`, `restart`, `pull`,
-`logs`) are CLI-only and are not exposed over MCP. Admin MCP actions such as
-`ack_error`, `unack_error`, and `notifications_test` require `cortex:admin`
-when auth is mounted.
-
-Use direct CLI mode for terminal queries and scripts on a host that can read the
-SQLite database. Use MCP HTTP or `cortex mcp` when an MCP client needs tool
-access.
+`help` exists only as an action. The commands that change the container (`up`, `down`, `restart`, `pull`) and `logs` exist only on the command line. Over MCP, actions that change something, such as `ack_error`, `unack_error` and `notifications_test`, need `cortex:admin` when people have to sign in.
 
 ## See also
 
-- [README.md](../README.md) -- project overview and quick examples
-- [mcp/TOOLS.md](mcp/TOOLS.md) -- MCP action reference
-- [mcp/TRANSPORT.md](mcp/TRANSPORT.md) -- HTTP and stdio MCP transports
-- [CONFIG.md](CONFIG.md) -- config file and environment reference
+- [README.md](../README.md): what Cortex is and how to start
+- [mcp/TOOLS.md](mcp/TOOLS.md): the MCP actions
+- [mcp/TRANSPORT.md](mcp/TRANSPORT.md): how AI apps connect
+- [CONFIG.md](CONFIG.md): all settings

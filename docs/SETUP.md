@@ -1,37 +1,34 @@
 ---
-title: "Setup Guide -- cortex"
+title: "Set up Cortex"
 created: 2026-04-04
-updated: 2026-10-01
+updated: 2027-01-02
 ---
 
-# Setup Guide -- cortex
+# Set up Cortex
 
-Step-by-step instructions to get cortex running locally, in Docker, or as a Claude Code plugin.
+This guide takes you from nothing to a running Cortex. Most people only need the first part.
 
-## Managed installation (recommended)
+<a id="managed-installation-recommended"></a>
 
-You do not need Rust, a repository checkout, `just`, or hand-generated tokens to
-install a release. Run the bootstrap once; it verifies the native release and
-hands off to `cortex setup start`:
+## Install it (recommended)
+
+You don't need Rust, a copy of this repository, `just` or tokens you made yourself. Run the installer once. It checks the download and then starts `cortex setup start`:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/dinglebear-ai/cortex/main/install.sh | sh
 ```
 
-Windows x64:
+On Windows x64:
 
 ```powershell
 irm https://raw.githubusercontent.com/dinglebear-ai/cortex/main/install.ps1 | iex
 ```
 
-Supported releases: Linux x64/ARM64, macOS ARM64, and Windows x64. The installer
-adds the CLI directory to your shell configuration or Windows user PATH. Set
-`CORTEX_INSTALL_UPDATE_PATH=0` to manage PATH yourself, or
-`CORTEX_INSTALL_SKIP_SETUP=1` to acquire only the executable.
+It works on Linux x64 and ARM64, macOS ARM64 and Windows x64. The installer adds the folder with the `cortex` command to your shell settings, or to your user PATH on Windows. Set `CORTEX_INSTALL_UPDATE_PATH=0` if you want to do that yourself, or `CORTEX_INSTALL_SKIP_SETUP=1` if you only want the program.
 
-First-run setup asks for a role: **server**, **client**, or **agent**. Later runs
-reuse the saved role. A first noninteractive run requires `--role`; provide
-credentials through files instead of command arguments:
+### Choose what this machine is
+
+The first time, setup asks for a role: **server**, **client** or **agent**. It remembers the answer. In a script, pass `--role` the first time, and give tokens in files, not on the command line:
 
 ```sh
 cortex setup start --role server --clients codex,claude,gemini
@@ -42,34 +39,23 @@ cortex setup start --role agent --server https://cortex.example.com \
   --token-file /private/ingest-token --capabilities docker,transcripts
 ```
 
-For an agent that also configures MCP clients, pass
-`--secret-file CORTEX_TOKEN=/private/mcp-token` alongside its ingestion token.
-Use `--api-token-file` for CLI REST access. Setup reports missing credentials
-and verifies each supplied credential before writing client configuration.
+- **Server** stores the logs. It needs Docker and Docker Compose. Setup creates the settings, a token for AI apps, another for REST, the database, the Compose files and the saved deployment settings, and then checks that it all answers.
+- **Client** connects AI apps to your server. It installs no server and no database.
+- **Agent** sends this machine's logs to your server. It installs no server and no database either. Setup uses the way your system runs background services, and tells you what is missing.
 
-Server setup prepares managed configuration, distinct MCP/REST tokens, storage,
-Compose assets, deployment settings, and readiness checks. A server needs Docker
-and Compose; client and agent roles do not install a server or database. Agent
-setup uses the platform's supported service lifecycle and reports prerequisites
-that need attention. Docker-backed agents use the separate managed directory
-`~/.cortex/heartbeat-agent-compose`; agent configuration/removal is scoped to the
-agent service and does not recreate or remove the server Compose stack. Legacy
-Compose directories are reused only when their YAML is exactly the agent-only
-service layout. For macOS GUI-login requirements, see the
-[heartbeat agent contract](#10-macos-heartbeat-agent).
+For an agent that should also connect AI apps, add `--secret-file CORTEX_TOKEN=/private/mcp-token` next to the token it sends logs with. For the command line over REST, use `--api-token-file`. Setup tells you which tokens are missing, and tries each one before it changes an AI app's settings.
 
-The setup plan reports each collection capability as selected, declined,
-unavailable, or needing configuration. Transcripts, shell history, command
-capture, and file tails require an explicit selection; detected files and sockets
-are suggestions, never permission to collect. Selecting a capability that cannot
-run produces an actionable failure instead of silently dropping it. Available
-selectors are `docker`, `transcripts`, `journald`, `shell_history`,
-`agent_commands`, `file_tails`, and `syslog_file`; platform support and file paths still apply.
+An agent that runs in Docker has its own folder, `~/.cortex/heartbeat-agent-compose`. Changing or removing the agent doesn't touch the server's Compose files. Setup uses an older Compose folder again only when it holds nothing but the agent. On a Mac you have to be logged in on its screen, see [the Mac agent](#10-macos-heartbeat-agent).
 
-Advanced settings remain available. Supply ordinary configuration with repeated
-`--set KEY=VALUE` and sensitive values with `--secret-file KEY=PATH`. Setup
-persists the recognized configuration without replacing existing secrets unless
-you explicitly provide replacements. For example:
+### Choose what an agent collects
+
+Setup shows for each kind of data whether you chose it, declined it, can't have it on this machine, or still have to set something. It never collects something just because it found it. You have to choose chats, shell history, agent commands and log files yourself.
+
+The names for `--capabilities` are `docker`, `transcripts`, `journald`, `shell_history`, `agent_commands`, `file_tails` and `syslog_file`. Some work only on some systems or need a file path. If one you chose can't run, setup stops and tells you what to do.
+
+### Change more settings
+
+Give ordinary settings with `--set KEY=VALUE`, as often as you need, and secrets with `--secret-file KEY=PATH`. Setup keeps the secrets you already have, unless you give new ones.
 
 ```sh
 cortex setup start --role server --set CORTEX_RETENTION_DAYS=90 \
@@ -78,45 +64,42 @@ cortex setup effective --json
 cortex setup verify --json
 ```
 
-`--dry-run` previews setup without installing services. Effective configuration
-redacts secrets and reports where values came from. Verification checks MCP
-initialization and read-only `status`, plus REST when a REST credential is
-configured. A successful `/health` request alone does not establish authenticated
-access or delivered telemetry. Reopen configured MCP clients and confirm `status`
-from a fresh client session; verify each selected source's delivery separately.
+- `--dry-run` shows what would happen and installs nothing.
+- `setup effective` shows the settings in use and where each came from, with secrets hidden.
+- `setup verify` signs in over MCP and asks for `status`. If you have a REST token, it tries that too.
 
-Existing reverse proxies, firewall rules, DNS, OAuth providers, and remote syslog
-senders remain external boundaries. Choose exposure and credentials deliberately;
-setup does not grant authority to change unrelated services. OAuth requires the
-Google client credentials and admin email described in [OAuth](OAUTH.md). Static
-MCP bearer access with OAuth is an explicit dual-mode choice. Interactive first
-server setup asks for authentication mode and exposure, then the required OAuth
-inputs when OAuth is selected; supply credentials through private secret files.
-It also offers a six-hour backup schedule. Automate that decision with
-`--backup-schedule` or `--no-backup-schedule`; the selected policy is saved.
-Scheduling requires the installed executable and a working user cron service.
+An answer from `/health` only says that Cortex runs. It doesn't show that you can sign in or that logs arrive. So start your AI app again, ask it for Cortex's `status`, and check for each thing you collect that something new came in.
 
-Use `cortex update` for installations with saved deployment settings; version
-pins remain authoritative. Backup scheduling, snapshots, restore, rollback, and
-manual deployment procedures are in the [deployment runbook](runbooks/deploy.md).
+### What setup doesn't change
 
-## Advanced: source development and manual deployment
+Setup leaves your reverse proxy, firewall, DNS, Google account and the machines that send syslog alone. Those are up to you.
 
-The following workflows retain direct control for contributors and operators.
-They are alternatives to managed setup, not additional installation steps.
+On a new server, setup also asks:
+
+- **How people sign in.** With OAuth you need a Google client ID, its secret and an admin email, see [Sign in with Google](OAUTH.md). Give the secret in a private file. If a fixed token should work next to OAuth, you choose that separately.
+- **Who can reach the server.**
+- **Whether to make a backup every 6 hours.** In a script, pass `--backup-schedule` or `--no-backup-schedule`. This needs the installed program and a working cron for your user.
+
+To update later, run `cortex update`. It respects a version you have pinned. Backups, restoring, going back to an older version and doing it all by hand are in the [deployment runbook](runbooks/deploy.md).
+
+<a id="advanced-source-development-and-manual-deployment"></a>
+
+## Do it by hand, or from the source code
+
+The steps below are for people who work on Cortex or want to do everything themselves. Use them instead of the installer, not after it.
 
 ## Prerequisites
 
-| Dependency | Version | Purpose |
+| Program | Version | What for |
 | --- | --- | --- |
-| Rust | 1.99.1 | Pinned by `rust-toolchain.toml`; see [RUST.md](RUST.md) |
-| cargo | (bundled) | Build system and package manager |
-| Docker | 24+ | Container deployment |
-| Docker Compose | v2+ | Orchestration |
-| just | latest | Task runner |
-| openssl | any | Token generation |
-| curl | any | Health checks |
-| jq | any | JSON parsing (optional, for readable output) |
+| Rust | 1.99.1 | Set in `rust-toolchain.toml`, see [RUST.md](RUST.md) |
+| cargo | comes with Rust | Builds the program |
+| Docker | 24 or newer | Runs the container |
+| Docker Compose | v2 or newer | Starts the container with its settings |
+| just | newest | Runs the common tasks |
+| openssl | any | Makes tokens |
+| curl | any | Checks that Cortex answers |
+| jq | any | Makes the answers easier to read (optional) |
 
 ## 1. Clone the repository
 
@@ -125,51 +108,54 @@ git clone https://github.com/dinglebear-ai/cortex.git
 cd cortex
 ```
 
-## 2. Install Rust toolchain
+## 2. Install Rust
 
-If Rust is not installed:
+If you don't have Rust yet:
 
 ```bash
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
-rustup show active-toolchain  # from the checkout; honors rust-toolchain.toml
+rustup show active-toolchain  # run this inside the cortex folder
 ```
 
 ## 3. Build
 
 ```bash
-just build          # Debug build
-just release        # Release build (optimized)
+just build          # quick build for testing
+just release        # fast program for daily use; also replaces your installed cortex command
 ```
 
-Or directly:
+To build without replacing the installed command:
 
 ```bash
 cargo build --release --locked
 ```
 
-## 4. Configure environment
+## 4. Change the settings
 
 ```bash
 cp .env.example .env
 chmod 600 .env
 ```
 
-Edit `.env` and set values as needed:
+Then edit `.env`. Set at least `CORTEX_API_TOKEN`, because the server needs it:
 
 ```bash
-# Syslog listener
+# Where Cortex listens for syslog
 CORTEX_RECEIVER_HOST=0.0.0.0
 CORTEX_RECEIVER_PORT=1514
 
-# MCP server (default bind is loopback; 0.0.0.0 requires CORTEX_TOKEN)
+# Web page, REST and MCP. 127.0.0.1 is this machine only. 0.0.0.0 needs CORTEX_TOKEN
 CORTEX_HOST=127.0.0.1
 CORTEX_PORT=3100
 
-# Required for non-loopback binds: bearer auth on /mcp and OTLP endpoints
+# The token for AI apps, agents and OpenTelemetry. Needed when other machines can reach Cortex
 #   openssl rand -hex 32
 CORTEX_TOKEN=
 
-# Storage
+# The token for REST, the web page and the remote command line. Use another value
+CORTEX_API_TOKEN=
+
+# The database. /data is for the container; without Docker, choose a folder you can write to
 CORTEX_DB_PATH=/data/cortex.db
 CORTEX_POOL_SIZE=8
 CORTEX_SQLITE_PAGE_CACHE_MB=128
@@ -178,42 +164,27 @@ CORTEX_HEAVY_READ_CONCURRENCY=1
 CORTEX_WAL_CHECKPOINT_MB=256
 CORTEX_RETENTION_DAYS=90
 
-# Log verbosity
+# How much Cortex writes about its own work
 RUST_LOG=info
 ```
 
-See [CONFIG](CONFIG.md) for all environment variables.
+[CONFIG.md](CONFIG.md) has all settings.
 
 ### AI transcript roots
 
-Local indexing and host-agent forwarding discover supported provider data only
-under these bounded roots:
+Cortex looks for AI chats only in these folders:
 
-- Claude Code projects: `~/.claude/projects`
-- Codex sessions and worktrees: `~/.codex/sessions` and `~/.codex/worktrees`
-- Gemini CLI chats: `~/.gemini/tmp`
-- Antigravity desktop projections: `~/.gemini/antigravity/brain`
-- Antigravity CLI projections: `~/.gemini/antigravity-cli/brain`
+- Claude Code: `~/.claude/projects`
+- Codex: `~/.codex/sessions` and `~/.codex/worktrees`
+- Gemini CLI: `~/.gemini/tmp`
+- Antigravity on the desktop: `~/.gemini/antigravity/brain`
+- Antigravity on the command line: `~/.gemini/antigravity-cli/brain`
 
-Within either Antigravity root, Cortex accepts only the provider's redacted
-`<session>/.system_generated/logs/transcript.jsonl` projection. It does not
-read Antigravity conversation databases or unrelated generated/user-authored
-brain artifacts. Skill, MCP, and hook lanes are reported according to what the
-provider projection actually contains; Cortex does not infer unsupported
-events.
+In the 2 Antigravity folders it reads only `<session>/.system_generated/logs/transcript.jsonl`, in which Antigravity has already removed private parts. It doesn't read the chat databases or other files there. Cortex reports skills, MCP tools and hooks only when the chat file really contains them.
 
-On Linux, `cortex setup sessions-watch-service install` grants the hardened
-user service read-only access to all five provider root families above. The
-watcher resolves its watch targets once at startup and refuses to start when no
-root exists, so install creates any missing root (`~/.claude/projects`,
-`~/.codex/sessions`, `~/.gemini/tmp`, and both Antigravity `brain` roots) as a
-private `0700` directory before the permission check. A provider installed
-later then writes into a directory the running watcher already observes.
-Existing roots are never modified; the setup permission check still reports
-any root that is missing, not a directory, unreadable, unwritable, or owned by
-another user.
+On Linux, `cortex setup sessionswatch install` sets up a background service that may only read these folders. It decides once, when it starts, which folders to watch, and doesn't start if there are none. So setup makes the ones that are missing (`~/.claude/projects`, `~/.codex/sessions`, `~/.gemini/tmp` and both Antigravity `brain` folders), readable only by you (`0700`). If you install one of these apps later, Cortex already watches its folder. Setup never changes a folder that exists. It tells you when one is missing, isn't a folder, can't be read or written, or belongs to someone else.
 
-## 5. Start locally
+## 5. Start it without Docker
 
 ```bash
 just dev
@@ -225,28 +196,26 @@ Or directly:
 cargo run
 ```
 
-The server reads `config.toml` in the working directory. Syslog listens on `0.0.0.0:1514` (UDP+TCP) and MCP on `127.0.0.1:3100` (HTTP) by default.
+Cortex reads `config.toml` from the folder you start it in. It listens for syslog on `0.0.0.0:1514` (UDP and TCP), and for the web page, REST and MCP on `127.0.0.1:3100`.
 
-## 6. Start via Docker
+## 6. Or start it with Docker
 
 ```bash
 just up
 ```
 
-Or manually:
+Or without `just`:
 
 ```bash
 bash scripts/prepare-compose-dirs.sh
 docker compose up -d
 ```
 
-`prepare-compose-dirs.sh` resolves the configured `/backups` bind through
-Compose and creates it at mode `0700`; this is required because Compose is not
-allowed to silently create the host backup directory.
+`prepare-compose-dirs.sh` makes the backup folder so that only you can read it (`0700`). You need it, because Compose isn't allowed to make that folder itself.
 
-Docker uses defaults and env vars exclusively -- `config.toml` is not copied into the image.
+In Docker, Cortex uses only its defaults and the environment variables. Your `config.toml` isn't copied into the image.
 
-## 7. Verify
+## 7. Check that it works
 
 ```bash
 just health
@@ -258,65 +227,64 @@ Or:
 curl http://localhost:3100/health
 ```
 
-Expected response:
+You should see:
 
 ```json
-{"status": "ok"}
+{"status":"ok"}
 ```
 
-Send a test syslog message and confirm it arrives:
+Send a test line and see whether it arrives. Leave out the `Authorization` line if you didn't set `CORTEX_TOKEN`:
 
 ```bash
 logger -n localhost -P 1514 --tcp "test from $(hostname)"
 
 curl -s -X POST http://localhost:3100/mcp \
+  -H "Authorization: Bearer $CORTEX_TOKEN" \
   -H "Content-Type: application/json" \
   -H "Accept: application/json, text/event-stream" \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"cortex","arguments":{"action":"tail","n":5}}}' | jq .
 ```
 
-Optionally confirm the MCP Apps query widget resource is served (host-agnostic —
-no UI client required):
+If you like, check that the search box for AI apps is there too. You don't need such an app for this:
 
 ```bash
 curl -s -X POST http://localhost:3100/mcp \
+  -H "Authorization: Bearer $CORTEX_TOKEN" \
   -H "Content-Type: application/json" \
   -H "Accept: application/json, text/event-stream" \
   -d '{"jsonrpc":"2.0","id":2,"method":"resources/read","params":{"uri":"ui://cortex/query-widget"}}' | jq -r '.result.contents[0].mimeType'
-# Expected: text/html;profile=mcp-app
+# You should see: text/html;profile=mcp-app
 ```
 
-See the [MCP Apps query widget](../README.md#mcp-apps-query-widget) section for
-what the widget does and how non-UI hosts are unaffected.
+The README says [what the search box does](../README.md#mcp-apps-query-widget).
 
-## 8. Install the guided agent skill
+## 8. Let your AI app help
 
 ```sh
 npx skills add dinglebear-ai/cortex --skill install-cortex
 ```
 
-Start a fresh task and invoke `$install-cortex`. It delegates to the same managed
-setup commands above. The `plugins/install-cortex` package owns onboarding; the
-separate `plugins/cortex` package provides investigation skills. Neither installs
-automatic lifecycle hooks.
+Start a new chat and type `$install-cortex`. It runs the same setup commands as above. The plugin in `plugins/install-cortex` is for installing, the one in `plugins/cortex` is for looking into problems. Neither runs anything on its own when your AI app starts.
 
-## 9. Configure syslog sources
+## 9. Send logs to Cortex
 
-Per-host forwarder configuration (rsyslog, syslog-ng, WSL2, UniFi, routers/appliances, port-514 redirect, firewall rules) lives in the [README "Syslog Forwarder Setup" section](../README.md#syslog-forwarder-setup):
+Point each machine at port 1514 of your server:
 
-- **Linux hosts**: rsyslog `/etc/rsyslog.d/99-remote.conf`
-- **WSL hosts**: rsyslog with Tailscale IP
+- **Linux**: a file such as `/etc/rsyslog.d/99-remote.conf` for rsyslog
+- **WSL**: rsyslog, with the server's Tailscale address
 - **UniFi**: Settings > System > Advanced > Remote Syslog
-- **Routers/appliances**: device syslog settings (Diagnostics > Syslog on ATT BGW-320)
-- **Docker hosts**: host-local cortex agent streams container logs from each host's local Docker socket; the legacy pull mode below is optional compatibility coverage
+- **Routers and other devices**: their own syslog settings (on an AT&T BGW320: Diagnostics > Syslog)
+- **Docker machines**: the host-local cortex agent, which reads each machine's own Docker socket. The older way below still works.
+
+Ready-made settings for rsyslog, syslog-ng, WSL and network gear are in [Forwarder templates](contracts/forwarder-dropins.md).
 
 ### Optional Docker host log ingest
 
-The recommended deployment uses the host-local cortex agent, which reads Docker logs from `unix:///var/run/docker.sock` on each host and forwards them to cortex without changing Docker's daemon-level logging driver.
+Use the host-local cortex agent if you can. It reads Docker logs from `unix:///var/run/docker.sock` on each machine and sends them on. Docker's own log settings stay as they are.
 
-The `CORTEX_DOCKER_*` settings are a legacy central pull compatibility mode for explicit remote Docker Engine HTTP endpoints. If your hosts still expose a Docker-compatible endpoint, cortex can pull container logs from those hosts directly.
+The `CORTEX_DOCKER_*` settings are an older compatibility mode (the legacy central pull). Here the server itself fetches the logs from other machines' Docker over HTTP.
 
-If the compatibility endpoint is docker-socket-proxy, expose only the read endpoints cortex needs:
+If you use docker-socket-proxy for it, allow only what Cortex needs to read:
 
 ```env
 CONTAINERS=1
@@ -326,29 +294,28 @@ VERSION=1
 POST=0
 ```
 
-Set `CORTEX_DOCKER_HOSTS` to a comma-separated list of hostnames in `.env`:
+Then list the machines in `.env`, with commas between them:
 
 ```env
 CORTEX_DOCKER_INGEST_ENABLED=true
 CORTEX_DOCKER_HOSTS=edgehost,nashost,devhost
 ```
 
-Each hostname resolves to `http://<host>:2375`. Use only on trusted private networks (e.g. tailscale).
+Each name becomes `http://<host>:2375`. Use this only on a private network you trust, such as Tailscale.
 
-The ingest loop follows existing containers, listens for container start events, records checkpoints in SQLite, and reconnects with backoff if a host is unavailable. Remote containers still start normally if cortex is down because this path does not use Docker's daemon-level syslog logging driver.
+Cortex follows the containers that run, notices new ones, remembers how far it read, and tries again when a machine doesn't answer. Your containers start as usual even when Cortex is down.
 
-Plain `http://` remote Docker endpoints require `allow_insecure_http = true`. Use that only on trusted private networks, firewall the endpoint so only cortex can connect, or put it behind authenticated TLS. `CONTAINERS=1` exposes Docker's broader read-only container API to anything that can reach a docker-socket-proxy, not just the log endpoints cortex calls.
+An address that starts with `http://` has no encryption, so you have to allow it with `allow_insecure_http = true`. Do that only on a private network you trust, and let your firewall pass only Cortex, or put the address behind TLS with a sign-in. `CONTAINERS=1` lets anyone who reaches docker-socket-proxy read everything about your containers, not only their logs.
 
-For Docker ingest integration testing, keep the default smoke test focused on UDP/TCP syslog, REST/CLI parity, and file-tail ingest. Host-local agent Docker streaming is covered by agent deployment tests. For the legacy central pull path, start cortex with `CORTEX_DOCKER_INGEST_ENABLED=true` against a disposable Docker-compatible HTTP fixture, emit a unique marker from a short-lived container, then verify it with `search` or `tail`. Container stdout/stderr rows should report `source_ip` as `docker://<host>/<container>/<stream>`. Container lifecycle events such as `create`, `start`, `restart`, `die`, `stop`, `destroy`, `rename`, and `oom` should report `source_ip` as `docker-event://<host>/<container>/<action>`.
+To test this way of collecting, start Cortex with `CORTEX_DOCKER_INGEST_ENABLED=true` and a throwaway Docker address, print a unique word from a short-lived container, and look for it with `search` or `tail`. Lines from a container have a `source_ip` such as `docker://<host>/<container>/<stream>`. Events such as `create`, `start`, `restart`, `die`, `stop`, `destroy`, `rename` and `oom` have `docker-event://<host>/<container>/<action>`. The usual quick test covers syslog, REST, the command line and log files, and the agent has its own tests.
 
 ## 10. macOS heartbeat agent
 
-This is the authoritative operator contract for the macOS heartbeat agent.
-Shorter examples elsewhere link here instead of duplicating lifecycle rules.
+This section has all the rules for the Cortex agent on a Mac. Other pages link here.
 
-### Lifecycle commands and service identity
+### Install, check and remove it
 
-Run as the macOS user whose sessions are collected; do not use `sudo`:
+Run these as the user whose data you want to collect. Don't use `sudo`:
 
 ```bash
 cortex setup heartbeatagent install
@@ -356,183 +323,122 @@ cortex setup heartbeatagent check
 cortex setup heartbeatagent remove
 ```
 
-The installer manages one per-user LaunchAgent:
+This sets up one LaunchAgent, a background program that macOS starts for your user:
 
-| Item | Contract |
+| What | Value |
 | --- | --- |
-| launchd label | `ai.dinglebear.cortex-heartbeat-agent` |
-| launchd domain | `gui/$UID` |
-| plist | `~/Library/LaunchAgents/ai.dinglebear.cortex-heartbeat-agent.plist` |
-| private environment | `~/.cortex/heartbeat-agent.env` |
-| stable service binary | `~/.local/lib/cortex/heartbeat-agent/cortex` |
-| identity/checkpoints | retained under `~/.cortex/` |
-| stdout/stderr | `~/.cortex/logs/heartbeat-agent.log` and `heartbeat-agent.error.log`; normal log rotates at 10 MiB |
-| lifecycle lock | `~/.cortex/heartbeat-agent.lifecycle.lock` |
-| migration journal | `~/.cortex/heartbeat-agent-migration.json` |
+| its name in launchd | `ai.dinglebear.cortex-heartbeat-agent` |
+| where launchd runs it | `gui/$UID` |
+| its settings for macOS | `~/Library/LaunchAgents/ai.dinglebear.cortex-heartbeat-agent.plist` |
+| its own settings, private | `~/.cortex/heartbeat-agent.env` |
+| the program | `~/.local/lib/cortex/heartbeat-agent/cortex` |
+| its ID and how far it read | stay in `~/.cortex/` |
+| what it prints | `~/.cortex/logs/heartbeat-agent.log` and `heartbeat-agent.error.log`; the first starts over at 10 MiB |
+| lock while something changes | `~/.cortex/heartbeat-agent.lifecycle.lock` |
+| migration journal, the record of a change | `~/.cortex/heartbeat-agent-migration.json` |
 
-`install` validates configuration, stages the executable at the stable
-Cortex-managed binary path reported by `check`, writes private state
-atomically, bootstraps launchd, and verifies that the job is running. Re-running
-it is an idempotent repair/upgrade. The plist never targets a Cargo build,
-Homebrew Cellar version, temporary directory, or the invoking binary's path.
+`install` checks the settings, copies the program to the place above, writes the private files, starts the agent and checks that it runs. Run it again to repair or update it. macOS always starts the copy in that place, never a program you built, a Homebrew version, or a file in a temporary folder.
 
-`check` is read-only. It checks ownership/modes, exact generated content,
-managed-binary integrity, launchd registration and process state, recovery
-state, and delivery freshness. Installation health and delivery health are
-separate: a loaded process can still fail authentication or delivery.
+`check` changes nothing. It looks at who owns the files and who can read them, whether their content is right, whether the program is the one that was installed, whether macOS runs it, and whether data still arrives. Installation and delivery health are 2 separate answers: the agent can run and still fail to sign in or send.
 
 ```bash
 cortex setup heartbeatagent check --json
 ```
 
-`remove` boots out only the exact label in `gui/$UID`, then removes the plist
-and managed service binary. It retains the environment, stable host ID,
-checkpoints, lifecycle recovery records, and logs under `~/.cortex/` for replay
-prevention and diagnosis. Delete retained state manually only for an intentional
-identity/checkpoint reset; reinstalling after that can resend old records.
+`remove` stops only this agent for your user, and deletes its macOS settings and the program. It keeps the private settings, the ID, how far it read, the records and the logs in `~/.cortex/`. That way a new install doesn't send everything again, and you can still see what went wrong. Delete those files yourself only if you want to start over: after that, old records can be sent twice.
 
-### GUI login and SSH semantics
+### You have to be logged in
 
-A LaunchAgent belongs to an active Aqua login, not merely a Unix account. An
-SSH session for the same user can manage `gui/$UID` only while that GUI session
-exists. If it is absent, lifecycle commands fail with an instruction to log in
-at the Mac; they never report false success. The service starts at GUI login
-and is not promised before first login, at the FileVault screen, or after
-logout.
+The agent belongs to a login on the Mac's own screen. Over SSH you can manage it only while you are also logged in there. If you aren't, the commands stop and say so. The agent starts when you log in. It doesn't run before the first login, on the FileVault screen, or after you log out.
 
-### Environment, precedence, paths, and security
+### Its settings and who can read them
 
-The managed environment is a strict data file, not a shell script. It permits
-only documented `KEY=VALUE` assignments: no `export`, expansion, substitution,
-duplicate recognized keys, NUL/newline values, or shell fragments. Unknown
-non-sensitive keys are warned about and ignored; unknown token, secret, password,
-loader, proxy, TLS, and certificate variables are rejected. Setup copies only
-the heartbeat-agent allowlist. Explicit process values override values in
-`~/.cortex/.env`; the generated `~/.cortex/heartbeat-agent.env` is launchd's
-sole environment source.
+The settings file holds only lines of the form `KEY=VALUE`. It isn't a shell script: no `export`, no variables inside values, no commands, no setting twice, no line breaks in a value. Setup warns about names it doesn't know and skips them. It refuses unknown names that look like a token, secret, password, proxy, certificate or program loader setting. It copies only the settings the agent needs. Values you set in your shell win over `~/.cortex/.env`. Once installed, the agent reads only `~/.cortex/heartbeat-agent.env`.
 
-Private configuration, tokens, checkpoints, journal, and plist are mode `0600`
-inside directories mode `0700`; the executable is mode `0755` and atomically
-staged in its user-owned directory. Managed files are not group/world writable.
-`check` rejects wrong ownership, symlinks in managed
-paths, and unsafe modes. Tokens never belong in the plist or command arguments.
+Settings, tokens, records and the macOS file have mode `0600` in folders with mode `0700`. The program has mode `0755`. Nobody else can change these files. `check` fails if they belong to someone else, are links, or are open to others. Tokens never go into the macOS file or onto the command line.
 
-- `CORTEX_HEARTBEAT_TOKEN` is the agent ingest credential. Setup may derive it
-  from managed `CORTEX_TOKEN`; it must match the server ingest token.
-- `CORTEX_TOKEN` protects static MCP, OTLP, heartbeat, and forwarding ingest.
-- `CORTEX_API_TOKEN` is only for REST queries that prove delivered data is
-  visible. It is not an ingest credential.
+- `CORTEX_HEARTBEAT_TOKEN` lets the agent send data. Setup can take it from `CORTEX_TOKEN` in your managed settings. It has to be the same as the server's `CORTEX_TOKEN`.
+- `CORTEX_TOKEN` on the server protects MCP, OpenTelemetry, machine health and everything agents send.
+- `CORTEX_API_TOKEN` is only for asking questions over REST, for example to see whether your data arrived. It can't send data.
 
-Prefer HTTPS. Plain HTTP is acceptable only on a trusted, access-controlled
-overlay such as private Tailscale; the bearer is otherwise observable on the
-path. A trusted overlay does not make shared Wi-Fi or a public listener safe.
+Use HTTPS if you can. Plain HTTP is fine only on a private network with its own protection, such as Tailscale, because anyone in between can read the token. That doesn't make shared Wi-Fi or a public address safe.
 
-### Capability matrix
+### What it can collect on a Mac
 
-Capabilities are explicit and default off unless stated otherwise:
+Everything except machine health is off until you turn it on:
 
-| Capability | macOS support | Configuration and notes |
+| What | On a Mac | How to turn it on |
 | --- | --- | --- |
-| Heartbeat/system telemetry | yes, always | `CORTEX_HEARTBEAT_TARGET` plus ingest token |
-| Claude/Codex/Gemini transcripts | yes | `CORTEX_AGENT_AI_TRANSCRIPT_FORWARD=true`; reads the current user's configured roots |
-| Docker logs | conditional | `CORTEX_AGENT_DOCKER=true`; configure a supported Docker Desktop/OrbStack Unix socket with `CORTEX_AGENT_DOCKER_URL` |
-| Shell history | opt-in | `CORTEX_AGENT_SHELL_HISTORY_FORWARD=true`; history may contain secrets |
-| Agent command spool | opt-in | `CORTEX_AGENT_COMMAND_FORWARD=true`; path via `CORTEX_AGENT_COMMAND_SPOOL` |
-| File tails/syslog files | opt-in | `CORTEX_AGENT_FILE_TAILS` / `CORTEX_AGENT_SYSLOG_FILE`; macOS file access must permit reads |
-| journald | unavailable | macOS has no systemd journal; enabling `CORTEX_AGENT_JOURNALD` is rejected, not ignored |
-| Auto-update | limited | `CORTEX_AGENT_AUTO_UPDATE`; subject to the publication boundary below |
+| Machine health | yes, always | `CORTEX_HEARTBEAT_TARGET` and the token above |
+| Claude, Codex and Gemini chats | yes | `CORTEX_AGENT_AI_TRANSCRIPT_FORWARD=true`; reads your own chat folders |
+| Docker logs | with Docker Desktop or OrbStack | `CORTEX_AGENT_DOCKER=true`, and its socket in `CORTEX_AGENT_DOCKER_URL` |
+| Shell history | yes | `CORTEX_AGENT_SHELL_HISTORY_FORWARD=true`; it may contain secrets |
+| Commands that AI agents ran | yes | `CORTEX_AGENT_COMMAND_FORWARD=true`, and the file in `CORTEX_AGENT_COMMAND_SPOOL` |
+| Log files | yes | `CORTEX_AGENT_FILE_TAILS` or `CORTEX_AGENT_SYSLOG_FILE`; macOS has to allow reading them |
+| journald | no | macOS doesn't have it. If you set `CORTEX_AGENT_JOURNALD`, setup refuses |
+| Updating itself | limited | `CORTEX_AGENT_AUTO_UPDATE`, see [below](#is-the-data-really-arriving) |
 
-Configured agent file tails persist a private, bounded cursor and one-record outbox beside the existing syslog spool, keyed by hostname, receiver, path, and tag. First installation follows from EOF; subsequent restarts resume the persisted cursor and retry pending delivery with the same idempotency key before reopening the source. Keep this state directory across collector replacement. Detected truncation or unavailable rotated history emits explicit gap evidence. Permanent HTTP rejection pauses that source with its pending record retained and an operator-action error; repair the configuration/server rejection and restart. Invalid tags (empty or over 255 bytes) fail validation before forwarding.
+For each log file, the agent remembers how far it read and keeps one record that is still on its way, in a private folder next to its syslog files. The first time, it starts at the end of the file. After a restart it goes on where it was and sends the waiting record again, marked so that the server doesn't store it twice. Keep that folder when you replace the agent. If a file was cut short or its older part is gone, the agent reports a gap. If the server refuses a record for good, the agent stops reading that file, keeps the record and tells you: fix the settings or the server, then restart. A tag can't be empty or longer than 255 bytes.
 
-Full Disk Access may be required for privacy-protected transcript, history, or
-tail paths. Grant it to the stable managed binary, not a transient terminal.
-Docker setup never weakens socket permissions or exposes unauthenticated TCP.
+For chats, history or files that macOS protects, you may have to allow Full Disk Access. Give it to the installed program from the table above, not to your terminal. Setup never opens up the Docker socket's permissions or offers Docker on the network without a password.
 
-### Exact legacy migration and rollback
+### Move from the older setup, and go back
 
-The legacy exact assignment `CORTEX_AGENT_AI_TRANSCRIPTS` migrates to
-`CORTEX_AGENT_AI_TRANSCRIPT_FORWARD`. Only assignment lines are rewritten;
-comments and longer keys are preserved. Equal old/new values collapse to the
-canonical key. Conflicts stop for operator resolution. Boot out and remove the
-old Python job `ai.dinglebear.cortex-transcript-forwarder` and
-`~/Library/LaunchAgents/ai.dinglebear.cortex-transcript-forwarder.plist` only
-after the canonical agent passes installation and delivery checks. During
-install Cortex inventories that exact legacy job, stops it before canonical
-bootstrap, and records whether it was loaded in the migration journal. It
-restores the exact legacy job if canonical startup fails and retains the legacy
-plist until live delivery is proven. It does not glob or stop similarly named
-jobs. Never run both: duplicates and competing checkpoints make evidence
-ambiguous.
+The older setting `CORTEX_AGENT_AI_TRANSCRIPTS` becomes `CORTEX_AGENT_AI_TRANSCRIPT_FORWARD`. Setup rewrites only that line and keeps your comments and other settings. If both are there with the same value, the new one stays. If the values differ, setup stops and you decide.
 
-To roll back, run `remove`, restore the previous private environment if needed,
-install the prior known-good Cortex binary, then run `install` and `check`.
-Retained identity/checkpoints make this a service rollback, not a data reset.
+There was also an older Python job, `ai.dinglebear.cortex-transcript-forwarder`, with the file `~/Library/LaunchAgents/ai.dinglebear.cortex-transcript-forwarder.plist`. Install stops that exact job before it starts the new agent, and writes down whether it was running. If the new agent doesn't start, it starts the old one again. It keeps the old file until data really arrives from the new agent. Remove the old job yourself only after the new agent passes both the installation check and the delivery check. It doesn't touch jobs with similar names. Never run both: you would get everything twice, and each would keep its own record of how far it read.
 
-### Lock, journal, and interrupted-operation recovery
+To go back, run `remove`, put the older settings back if needed, install the last Cortex version that worked, and run `install` and `check`. The ID and the record of how far it read stay, so no data is lost or sent again.
 
-Lifecycle operations use `~/.cortex/heartbeat-agent.lifecycle.lock`; concurrent same-user
-operations fail instead of interleaving binary, plist, environment, and launchd
-changes. Migration state is journaled in
-`~/.cortex/heartbeat-agent-migration.json`, and files use atomic replacement. The
-next command detects an interrupted transaction and either safely recovers or
-stops with manual instructions. Never delete a live lock. Treat one as stale
-only after confirming its recorded process is gone, and retain the journal
-until `check` reports consistency.
+### If a change was interrupted
 
-### Delivery proof, publication, and auto-update boundary
+While something changes, Cortex holds the lock `~/.cortex/heartbeat-agent.lifecycle.lock`. A second command at the same time stops, so they can't mix up files. What is being changed is written to `~/.cortex/heartbeat-agent-migration.json`, and files are replaced in one step. The next command notices an interrupted change and either finishes it or stops and tells you what to do. Never delete a lock that is in use. Delete an old one only after you are sure that the process named in it is gone, and keep the other file until `check` says that all is well.
 
-Passing installation phases is not end-to-end proof. Emit a unique marker for
-each enabled source, observe a successful forwarding batch, then query the
-server using `CORTEX_API_TOKEN` and verify marker, host ID, source kind, and
-timestamp. Backlog movement does not prove the newest event arrived.
+### Is the data really arriving?
 
-Setup installs the binary already present or an artifact supplied by the
-release workflow; it does not publish releases. Auto-update is unavailable or
-must fail closed without a macOS artifact and integrity-verifiable digest or
-signature. HTTPS alone does not prove artifact provenance. Do not claim
-auto-update until publication and the integrity chain are independently proven.
+A successful install doesn't prove it. For each thing you collect, make something unique appear in it, wait until the agent has sent it, and then look for it on the server with `CORTEX_API_TOKEN`. Check the text, the machine, the kind of source and the time. A shrinking backlog doesn't prove that the newest entry arrived.
+
+Setup installs the program you have or one from a release. It doesn't publish releases. The agent updates itself only when there is a Mac download whose checksum or signature it can check, and otherwise it must refuse. HTTPS alone doesn't prove where a download came from. Don't count on automatic updates until you have seen one work.
 
 ## Troubleshooting
 
-### "Connection refused" on health check
+### "Connection refused" on the health check
 
-- Confirm the server is running: `docker compose ps` or `ps aux | grep cortex`
-- Verify `CORTEX_PORT` matches the port you are curling
-- If running in Docker, remember port 3100 is published on `127.0.0.1` only by default — set `CORTEX_MCP_BIND=0.0.0.0` (plus `CORTEX_TOKEN`) to reach it from other hosts
+- See whether the server runs: `docker compose ps` or `ps aux | grep cortex`.
+- Check that `CORTEX_PORT` is the port you asked for.
+- In Docker, port 3100 is only reachable from the same machine. To reach it from others, set `CORTEX_MCP_BIND=0.0.0.0` together with `CORTEX_TOKEN`.
 
-### "401 Unauthorized" on tool calls
+### "401 Unauthorized" when a tool runs
 
-- Verify `CORTEX_TOKEN` in `.env` matches the token configured in your MCP client
-- If behind a reverse proxy (SWAG), fix the token mismatch — keep `CORTEX_TOKEN` set and pass it through the proxy.
+- Check that `CORTEX_TOKEN` in `.env` is the same as the token in your AI app.
+- Behind a reverse proxy such as SWAG, keep `CORTEX_TOKEN` set and let the proxy pass it on.
 
-> **WARNING — do not "fix" a 401 by disabling auth.** Setting `CORTEX_NO_AUTH=true` + `CORTEX_TRUSTED_GATEWAY_NO_AUTH=true` (TrustedGatewayUnscoped) disables **both** authentication **and** the read/admin scope gates — including the write actions `ack_error`, `unack_error`, and `notifications_test`. Use it only when an upstream gateway enforces auth before traffic reaches cortex **and** port 3100 is not published beyond loopback (`CORTEX_MCP_BIND=127.0.0.1`, the default). Never combine it with host-published ports. See [docs/SECURITY.md](SECURITY.md).
+> **WARNING: don't "fix" a 401 by turning the sign-in off.** `CORTEX_NO_AUTH=true` with `CORTEX_TRUSTED_GATEWAY_NO_AUTH=true` turns off the sign-in **and** the check between reading and admin. Then anyone who reaches Cortex can also use the actions that change something, such as `ack_error`, `unack_error` and `notifications_test`. Use it only when a gateway in front of Cortex does the sign-in **and** port 3100 can't be reached from other machines (`CORTEX_MCP_BIND=127.0.0.1`, the default). Never combine it with a port that is open on your network. See [SECURITY.md](SECURITY.md).
 
-### No syslog messages arriving
+### No syslog lines arrive
 
-- Confirm the syslog port is reachable: `nc -zvu <host> 1514`
-- Check iptables rules if redirecting 514 to 1514
-- Verify rsyslog config on the sending host: `systemctl status rsyslog`
-- Check Docker port mapping: `docker port cortex`
+- Check that the port can be reached: `nc -zvu <host> 1514`.
+- If you redirect port 514 to 1514, check your iptables rules.
+- On the sending machine, check rsyslog: `systemctl status rsyslog`.
+- Check the Docker port: `docker port cortex`.
 
-### Database errors at startup
+### Database errors when it starts
 
-- Ensure the data directory exists and is writable by UID 1000
-- Check volume mounts: `docker inspect cortex | jq '.[0].Mounts'`
-- Verify `CORTEX_DB_PATH` points to a writable location
+- The data folder has to exist, and user ID 1000 has to be able to write to it.
+- Check the volumes: `docker inspect cortex | jq '.[0].Mounts'`.
+- `CORTEX_DB_PATH` has to be in a folder that Cortex can write to.
 
-### Plugin not discovered by Claude Code
+### Claude Code doesn't find the plugin
 
-- Run `/plugin list` and confirm cortex appears
-- Check `~/.claude/plugins/cache/` for the plugin directory
-- Re-run `/plugin marketplace add jmagar/claude-homelab` to refresh
-
----
+- Run `/plugin list` and look for `cortex` and `install-cortex`.
+- Look for the plugin's folder in `~/.claude/plugins/cache/`.
+- Refresh the marketplace you installed it from with `/plugin marketplace update`.
 
 ## OAuth Authentication
 
-cortex supports Google OAuth 2.0 in addition to the static bearer token. See **[docs/OAUTH.md](OAUTH.md)** for the full setup guide, including:
+People can also sign in with Google instead of a fixed token. [Sign in with Google](OAUTH.md) explains:
 
-- Google Console configuration (redirect URI, credentials)
-- Required env vars (`CORTEX_AUTH_MODE`, `CORTEX_PUBLIC_URL`, Google client ID/secret)
-- `config.toml` fields for `admin_email`, TTLs, and signing key path
-- Operator FAQ (revoking users, rotating the JWT key)
+- what to set up at Google (the redirect address, the client ID and its secret)
+- which settings Cortex needs (`CORTEX_AUTH_MODE`, `CORTEX_PUBLIC_URL`, and the Google client ID and secret)
+- the admin email, how long a sign-in lasts, and where the signing key is, in `config.toml`
+- how to remove someone and how to replace the signing key

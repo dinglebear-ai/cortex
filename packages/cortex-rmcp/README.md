@@ -4,54 +4,49 @@
 
 [![CI](https://github.com/dinglebear-ai/cortex/actions/workflows/ci.yml/badge.svg)](https://github.com/dinglebear-ai/cortex/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/dinglebear-ai/cortex)](https://github.com/dinglebear-ai/cortex/releases)
-[![npm](https://img.shields.io/npm/v/cortex-rmcp)](https://www.npmjs.com/package/cortex-rmcp)
-[![crates.io](https://img.shields.io/crates/v/cortex)](https://crates.io/crates/cortex)
+[![npm](https://img.shields.io/npm/v/@dinglebear/cortex)](https://www.npmjs.com/package/@dinglebear/cortex)
 [![License: AGPL-3.0-only](https://img.shields.io/badge/license-AGPL--3.0--only-blue.svg)](LICENSE)
 
-Self-hosted homelab log intelligence over MCP, CLI, and REST with SQLite/FTS.
+Find out what went wrong on your machines: one place for all their logs, for you and your AI app.
 
-It collects logs and operational evidence, stores them in SQLite with FTS5 search, and exposes one shared intelligence layer through CLI, REST, MCP, and a bundled browser workspace.
+Cortex collects the logs of all your machines, and you can search them or ask your AI app what happened. It runs on your own hardware and keeps everything in one SQLite database file. Next to ordinary logs it also keeps Docker logs, the health of each machine, your shell history and your AI chats from Claude, Codex, Gemini CLI and Antigravity. So when a service breaks at 3 in the morning, you can see what changed just before.
 
-Cortex began as a syslog receiver. It now covers network logs, Docker, managed files, OpenTelemetry logs, metrics, and traces, host heartbeats, fleet inventory, shell and agent activity, and Claude, Codex, Gemini CLI, and Antigravity transcripts. It correlates those sources into timelines, incidents, and an evidence-backed topology graph without making the graph a second source of truth.
+## What you can do with it
 
-## At a glance
-
-| Area | What Cortex provides |
-| --- | --- |
-| Ingest | UDP/TCP syslog, OTLP/HTTP logs, metrics, and traces, Docker logs and events, managed file tails, host heartbeats, AI transcripts, shell history, agent command records, and fleet inventory |
-| Storage | SQLite in WAL mode, FTS5 full-text search, bounded metadata, retention, storage budgets, maintenance jobs, checkpoints, and 66 sequential schema migrations |
-| Investigation | Search, filtering, context, timelines, patterns, anomaly comparison, cross-source correlation, recurring error signatures, deterministic incident bundles, and graph explanations |
-| Fleet intelligence | SSH and API inventory collectors, host state, service topology, container and route relationships, redacted evidence, and rebuildable graph projections |
-| AI operations | Claude, Codex, Gemini CLI, and Antigravity session indexing; skill, MCP, and hook event extraction where each provider exposes them; incident clustering; and guarded local LLM assessments |
-| Interfaces | Native CLI, one action-dispatched MCP tool, authenticated REST APIs, MCP prompts and resources, an MCP Apps search widget, and a bundled investigation workspace |
-| Operations | Setup and repair, diagnostics, Compose control, backup, integrity checks, WAL checkpoints, vacuum, update workflows, agents, and health endpoints |
+- **Search everything.** Find a word in every log of every machine, and narrow it by machine, app, time or how serious it is.
+- **See what happened around a moment.** Line up what all your machines logged before and after a problem.
+- **Ask from your AI app.** Cortex is an MCP server, a program that gives an AI app such as Claude new tools. Ask "why did Plex restart last night?" and the app looks it up.
+- **Spot what is unusual.** Compare today with yesterday, see errors that keep coming back, and notice machines that went quiet.
+- **See how things fit together.** Cortex maps which containers, services, domains and machines belong together, and shows the logs behind each link.
+- **Look back at your AI sessions.** Search past chats and see which tools, skills and hooks they used.
+- **Get a message.** If you turn it on, Cortex tells you about full disks, crashed containers, bans and silent machines.
 
 > [!IMPORTANT]
-> Cortex is designed for a trusted homelab or small private fleet. It is not a clustered log warehouse, a general-purpose SIEM, or a safe place to expose unauthenticated administrative surfaces to the public internet.
+> Cortex is made for a home lab or a small group of machines that you trust. Don't put it on the public internet without a sign-in in front of it. It is not meant for a large company's log archive or security monitoring.
 
 ## Contents
 
 - [Quick start](#quick-start)
-- [How Cortex is built](#how-cortex-is-built)
-- [Ingestion](#ingestion)
-- [Investigation and intelligence](#investigation-and-intelligence)
-- [Fleet inventory and graph](#fleet-inventory-and-graph)
-- [AI session intelligence](#ai-session-intelligence)
-- [Alerts and notifications](#alerts-and-notifications)
-- [Interfaces](#interfaces)
-- [Configuration](#configuration)
-- [Authentication and trust boundaries](#authentication-and-trust-boundaries)
-- [Storage and maintenance](#storage-and-maintenance)
-- [Deployment and distribution](#deployment-and-distribution)
-- [Operations](#operations)
-- [Development and verification](#development-and-verification)
-- [Documentation](#documentation)
-- [Current boundaries](#current-boundaries)
+- [Try it out](#try-it-out)
+- [Send your logs to Cortex](#send-your-logs-to-cortex)
+- [How Cortex works](#how-cortex-works)
+- [Ways to use it](#ways-to-use-it)
+- [Messages when something goes wrong](#messages-when-something-goes-wrong)
+- [Settings](#settings)
+- [Keeping it safe](#keeping-it-safe)
+- [Storage and backups](#storage-and-backups)
+- [Run it with Docker Compose](#run-it-with-docker-compose)
+- [Everyday commands](#everyday-commands)
+- [What Cortex does not do](#what-cortex-does-not-do)
+- [Work on Cortex](#work-on-cortex)
+- [More documentation](#more-documentation)
 - [License](#license)
 
 ## Quick start
 
-### Install and choose a role
+### Install it
+
+On Linux (x64 or ARM64) and on a Mac with an Apple chip:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/dinglebear-ai/cortex/main/install.sh | sh
@@ -63,15 +58,15 @@ On Windows x64:
 irm https://raw.githubusercontent.com/dinglebear-ai/cortex/main/install.ps1 | iex
 ```
 
-The checksum-verified bootstrap supports Linux x64/ARM64, macOS ARM64, and
-Windows x64. It runs `cortex setup start`, which asks whether this machine is a
-server, a client, or a host agent. Server setup prepares configuration, distinct
-MCP/REST credentials, storage and managed Compose. Client setup connects selected
-MCP clients. Agent setup detects local collection prerequisites and enables only
-the capabilities you explicitly select. First server setup also asks for
-authentication mode, exposure, and an optional six-hour backup schedule.
+The installer checks the download against its checksum and then starts `cortex setup start`. That asks what this machine should be:
 
-Already have the CLI, or automating installation? Select the role explicitly:
+- **Server**: the one machine that stores the logs. It needs Docker and Docker Compose. Setup creates the settings, the database and 2 separate tokens (long random passwords), one for AI apps and one for the command line.
+- **Client**: a machine where you only ask questions. Setup connects the AI apps you choose.
+- **Agent**: a machine that sends its logs to the server. Setup looks at what it could collect and turns on only what you pick.
+
+On a server, it also asks how people sign in, who can reach it, and whether to make a backup every 6 hours.
+
+To answer the questions up front, for example in a script:
 
 ```sh
 cortex setup start --role server --clients codex,claude,gemini
@@ -81,61 +76,31 @@ cortex setup start --role agent --server https://cortex.example.com \
   --token-file /private/ingest-token --capabilities docker,transcripts
 ```
 
-First-time noninteractive setup requires `--role`; subsequent setup reuses the
-saved choice. `--dry-run --json` previews configuration and capabilities without
-installing services. All advanced settings remain available through `--set` and
-`--secret-file`; sensitive collection requires explicit selection.
-`--backup-schedule` and `--no-backup-schedule` save the backup scheduling choice.
+The first time, a script has to pass `--role`. After that, setup remembers it. Add `--dry-run --json` to see what would happen without installing anything. `--backup-schedule` or `--no-backup-schedule` answers the backup question, `--set KEY=VALUE` changes any other setting, and `--secret-file KEY=PATH` does the same for a secret.
+
+### Check that it works
 
 ```sh
-cortex setup effective --json
 cortex setup verify --json
-cortex update
 ```
 
-Verification proves authenticated MCP access and REST access when configured;
-source delivery still needs its own evidence. Updates use saved deployment
-settings and respect version pins. See the [setup guide](docs/SETUP.md) for
-capability selection, OAuth, prerequisites, source builds, manual native
-operation, and installer environment controls; see the
-[deployment runbook](docs/runbooks/deploy.md) for backup and recovery.
+This signs in to the server the way your AI app and the command line do. It does not prove that logs arrive, so look for a fresh line with `cortex tail` too.
 
-For guided agent assistance:
+`cortex setup effective --json` shows the settings in use, with secrets hidden. `cortex update` installs a new version and keeps your settings. It respects a version you have pinned.
+
+The [setup guide](docs/SETUP.md) has every choice in detail. The [deployment runbook](docs/runbooks/deploy.md) covers backups and going back to an older version.
+
+### Let your AI app do the setup
 
 ```sh
 npx skills add dinglebear-ai/cortex --skill install-cortex
 ```
 
-Start a fresh task and invoke `$install-cortex`.
+Then start a new chat and type `$install-cortex`.
 
-The npm launcher remains available for local CLI and stdio MCP use with Node.js
-18 or newer:
+### Connect your AI app
 
-```sh
-npx -y @dinglebear/cortex --help
-npx -y @dinglebear/cortex mcp
-npm install --global @dinglebear/cortex
-```
-
-### Connect an MCP client
-
-Query-only stdio mode reads the configured local database and starts no network listeners:
-
-```json
-{
-  "mcpServers": {
-    "cortex": {
-      "command": "npx",
-      "args": ["-y", "cortex-rmcp", "mcp"],
-      "env": {
-        "CORTEX_DB_PATH": "/absolute/path/to/cortex.db"
-      }
-    }
-  }
-}
-```
-
-Streamable HTTP mode connects to the persistent daemon:
+Setup does this for Codex, Claude and Gemini CLI. To do it by hand, add this to your app's MCP settings, with the address of your server and the value of `CORTEX_TOKEN`:
 
 ```json
 {
@@ -150,361 +115,265 @@ Streamable HTTP mode connects to the persistent daemon:
 }
 ```
 
-A useful first call is:
+If the database is on the same machine, your app can also read it directly, without a server. You need Node.js 18 or newer:
 
 ```json
-{"action":"status"}
+{
+  "mcpServers": {
+    "cortex": {
+      "command": "npx",
+      "args": ["-y", "@dinglebear/cortex", "mcp"],
+      "env": {
+        "CORTEX_DB_PATH": "/absolute/path/to/cortex.db"
+      }
+    }
+  }
+}
 ```
 
-Then narrow the investigation with `tail`, `errors`, `search`, `timeline`, or `context` before using broader analysis operations.
+This second way only answers questions. It doesn't collect logs.
 
-## How Cortex is built
+The npm package also gives you the command line:
 
-Cortex is one Rust binary with multiple operating modes. The same application and service layer backs the CLI, REST handlers, and MCP handlers, so validation, limits, identity resolution, redaction, and business rules do not belong to one transport alone.
-
-```text
-                         INGESTION
-
-  Syslog UDP/TCP       OTLP signals       Docker agent / pull
-  Managed file tails  Heartbeats         Claude / Codex / Gemini / Antigravity
-  Shell history       Agent commands     Fleet inventory
-          \               |                    /
-           \              |                   /
-            +---- bounded parsing and enrichment ----+
-                              |
-                    scrub, normalize, batch
-                              |
-                    SQLite WAL + FTS5
-                              |
-             +----------------+----------------+
-             |                                 |
-    authoritative records             derived accelerators
-    logs, heartbeats,                 rollups, signatures,
-    inventory, sessions              graph projections
-             |                                 |
-             +----------------+----------------+
-                              |
-                     shared service layer
-                              |
-          CLI       REST       MCP       Web workspace
+```sh
+npx -y @dinglebear/cortex --help
+npm install --global @dinglebear/cortex
 ```
 
-The daemon supervises its receivers and background services with cooperative cancellation. Shutdown drains HTTP requests, gives maintenance tasks 10 seconds to finish before abort-and-join, gives ingest 5 seconds to flush, and then attempts a WAL checkpoint. Already-running blocking SQLite calls cannot be cancelled by Tokio.
+## Try it out
 
-Background services include:
+Ask your AI app:
 
-- Retention and storage-budget enforcement
-- WAL and FTS maintenance
-- Docker ingest supervision
-- File-tail supervision
-- Error-signature scanning
-- Notification evaluation, dispatch, and digest scheduling
-- Inventory refresh and backfill
-- Graph projection refresh
-- AI-session and timeline rollups
-- Database optimization and maintenance jobs
+- "Is Cortex running, and which machines send it logs?"
+- "Show me the errors from the last hour."
+- "What happened on my server around 3 this morning?"
 
-Heavy analytical reads and maintenance jobs have separate concurrency controls so one expensive investigation cannot starve the ingest path.
-
-## Ingestion
-
-All log-like sources are normalized into the same durable log model, enriched where safe, scrubbed where configured, and written through bounded batch paths.
-
-### Syslog over UDP and TCP
-
-Cortex listens on the same configurable port for UDP and TCP syslog. It parses common RFC 3164 and RFC 5424 shapes, preserves the raw frame, records sender identity, normalizes severity and facility, and enriches known application formats.
-
-Relevant defaults:
-
-- Bind: `0.0.0.0:1514`
-- Maximum message: 8 KiB
-- Maximum concurrent TCP connections: 512
-- TCP idle timeout: 300 seconds
-- Writer batch: 100 records or 500 ms
-- Write queue capacity: 10,000 records
-
-Syslog has no application-layer authentication. Restrict senders with network controls and `CORTEX_ALLOWED_SOURCE_CIDRS` when the listener is reachable beyond a trusted network.
-
-Built-in enrichment recognizes useful signals from AdGuard, Authelia, Docker lifecycle events, fail2ban, Linux kernel and OOM events, SWAG, reverse-proxy logs, and host-local Cortex Docker agent metadata. Source gates can restrict enrichment that would otherwise trust a marker inside an unauthenticated syslog body.
-
-### OpenTelemetry ingestion
-
-Cortex accepts protobuf OTLP/HTTP export requests on the shared HTTP listener. Logs use `POST /v1/logs` with a 4 MiB body limit and flow through the normal writer. Metrics use `POST /v1/metrics` and traces use `POST /v1/traces`, each with an 8 MiB body limit and dedicated storage. Metric requests admit at most 5,000 points and also enforce a bounded normalized payload budget.
-
-Current OTLP scope is intentionally narrow:
-
-- Logs, traces, and metrics over HTTP/protobuf are supported.
-- OTLP/gRPC is not implemented.
-
-All three OTLP endpoints authenticate with **`CORTEX_TOKEN`** — the same static MCP bearer token that guards `POST /mcp`, read from the managed `~/.cortex/.env` on a deployed host. It is **not** `CORTEX_API_TOKEN` (REST `/api/*`) and **not** `CORTEX_API_ADMIN_TOKEN`. Loopback and trusted-gateway policies skip the check. An OAuth-only deployment with no static token denies OTLP outright, because machine exporters have no OAuth flow — so a non-loopback OAuth-only OTLP exposure is rejected at startup unless `CORTEX_TOKEN` is set.
-
-### Docker logs and events
-
-Cortex supports two Docker collection paths:
-
-1. **Host-local agent**, the preferred multi-host path. The host-local cortex agent reads the local Docker socket, converts logs and lifecycle events into bounded records, and forwards them to the server without changing Docker's daemon logging driver.
-2. **Central pull compatibility mode**, an optional server-side collector for explicitly configured Docker Engine or docker-socket-proxy HTTP endpoints. It records per-container checkpoints and reconnects with bounded exponential backoff.
-
-Central pull is disabled by default. The `CORTEX_DOCKER_HOSTS` shorthand expands hosts into insecure `http://host:2375` endpoints and should only be used on a tightly controlled private network. A hosts file supports explicit base URLs and safer endpoint configuration.
-
-### Managed file tails
-
-Managed file-tail sources are persisted in a registry and supervised by the daemon. Add, remove, list, and inspect sources through the CLI, REST, or the `file_tails` MCP admin action.
-
-The path policy rejects unsafe targets, including paths outside configured roots, symlink escapes, non-regular files, and sensitive mounts. Container deployments expose an explicit read-only file-tail root rather than the entire host filesystem.
-
-### Host heartbeats
-
-The host agent can post bounded JSON snapshots to `POST /v1/heartbeats`. Heartbeats include host state such as load, memory, disks, networking, processes, and container summaries. They power `host_state`, `fleet_state`, and `correlate_state`.
-
-Heartbeat request bodies are capped at 256 KiB. Heartbeat data has short operational retention separate from the main log-retention policy.
-
-The agent follows journald and attached Docker streams continuously. Docker start and restart events trigger discovery. File notifications wake configured syslog and application tails, transcript forwarding, the agent command spool, and shell history including Atuin WAL writes. Heartbeats and resource samples keep their cadence. Periodic checks recover missed events on filesystems without reliable notifications. Events trigger the existing readers and preserve their checkpoint and receipt rules.
-
-### AI transcripts
-
-Cortex indexes local and forwarded transcript data from:
-
-- Claude Code projects under `~/.claude/projects`
-- Codex sessions and worktrees under `~/.codex/sessions` and `~/.codex/worktrees`
-- Gemini CLI chat data under `~/.gemini/tmp`
-- Antigravity desktop's redacted transcript projections under `~/.gemini/antigravity/brain/<session>/.system_generated/logs/transcript.jsonl`
-- Antigravity CLI's redacted transcript projections under `~/.gemini/antigravity-cli/brain/<session>/.system_generated/logs/transcript.jsonl`
-
-The Antigravity adapter reads only the narrow redacted JSONL projections above; it does not scan conversation databases or other brain artifacts. The scanner supports incremental checkpoints, parse-error records, bounded chunks, broad-path rejection, and safe recovery from changed files. It extracts normalized transcript rows plus dedicated skill, MCP tool-call, and hook events where those lanes are represented by the provider schema, and reports unsupported lanes honestly.
-
-A satellite agent can send already-parsed records to `POST /v1/ai-transcripts`, which prevents transcript collection from depending on the database living on the same host as the AI client.
-
-### Shell and agent activity
-
-Satellite agents can forward additional operational evidence to the shared server:
-
-- `POST /v1/agent-commands` for deduplicated agent command-spool records
-- `POST /v1/shell-history` for parsed Bash, Zsh extended-history, and Atuin records
-
-These records use the same storage and correlation model as the rest of Cortex, which makes an agent change or shell command visible beside the service failure that followed it.
-
-### Fleet inventory
-
-Inventory collection builds a redacted fleet snapshot from local files, SSH probes, Docker endpoints, and optional service APIs, then projects safe relationships into the investigation graph.
-
-## Investigation and intelligence
-
-Cortex exposes bounded workflows rather than a raw SQL console.
-
-### Search and context
-
-- FTS5 full-text search with host, app, severity, source, project, session, and time filters
-- Structured filter-only retrieval for indexed fields
-- Recent tails and single-row retrieval with raw-frame evidence
-- Surrounding context around a log ID or timestamp
-- Host, app, and source-IP inventories
-- Clock-skew measurement using event and receive timestamps
-
-### Time and volume analysis
-
-- Bucketed timelines
-- Ingest-rate and queue-pressure state
-- Near-duplicate message pattern clustering
-- Recent-versus-baseline anomaly detection
-- Side-by-side time-range comparison
-- Silent-host and silent-stream detection
-- Database, storage, and runtime statistics
-
-### Correlation
-
-- Cross-host correlation around a timestamp
-- AI-session anchor correlation against infrastructure logs
-- Topic resolution through the entity graph before timeline construction
-- Host-state correlation across logs, heartbeats, and inventory
-- Historical incident similarity using FTS5
-- Deterministic incident context bundles with bounded evidence
-
-### Recurring errors
-
-An optional background scanner groups repeating error signatures into durable records. Operators can inspect unaddressed signatures, acknowledge them, revoke acknowledgements, and correlate a signature with logs and graph evidence.
-
-Error detection is disabled by default. When enabled, it scans bounded batches, records lower-severity recurrences without paging, and can notify only above a configured severity floor.
-
-## Fleet inventory and graph
-
-### Inventory collectors
-
-The native inventory subsystem can collect and normalize evidence from:
-
-- Local and remote Compose, reverse-proxy, and AdGuard Home configuration
-- Local process, storage, project, and raw configuration inventories
-- SSH sessions to remote fleet hosts
-- Local and remote Docker endpoints
-- Tailscale
-- UniFi
-- Unraid
-- Media-stack services and related APIs
-
-SSH collection uses strict host-key verification, bounded concurrency, timeouts, and retry backoff. Sensitive fields are redacted before persistence.
-
-The cache lives under `~/.cortex/inventory` by default and includes:
-
-- `normalized/homelab.json`: the typed normalized fleet snapshot
-- `collection-state.json`: collector health, timing, and warning state
-- `raw/<run-id>/...`: raw-but-redacted supporting artifacts
-
-The `map` action reads the normalized cache. It does not trigger a collection run and does not return raw config bodies or credential-bearing URLs.
-
-### Derived investigation graph
-
-The graph connects canonical entities such as:
-
-- Hosts and source identities
-- Logical services and concrete service instances
-- Applications and containers
-- Domains, routes, and endpoints
-- AI projects and sessions
-- Error signatures and operational findings
-
-Relationships carry confidence, trust, reason codes, timestamps, and bounded evidence references. The graph supports entity resolution, neighborhoods, topology questions, evidence lookup, and explanation paths.
-
-The graph is a rebuildable projection. Raw logs, heartbeats, inventory records, error signatures, and AI session data remain authoritative. Projection rebuilds use staging tables and a short serialized swap, record watermarks and metrics, and preserve explicit degraded state when refresh fails.
-
-## AI session intelligence
-
-Cortex treats AI transcripts as operational evidence, not merely chat archives.
-
-### Deterministic session analysis
-
-The shared service layer can:
-
-- List and search sessions by project
-- Measure activity in five-hour usage blocks
-- Summarize project context
-- List observed tools and projects
-- Detect frustration or abuse signals
-- Group those signals into scored incidents
-- Correlate AI activity with non-AI infrastructure logs
-- Extract skill invocations
-- Extract MCP server and tool-call events
-- Extract hook configuration and runtime events
-- Build skill-first, MCP-first, and hook-first investigation bundles
-
-The deterministic query and incident workflows are available through CLI, REST, and MCP.
-
-### Guarded local assessments
-
-LLM-backed assessments are deliberately local-only. They run through `cortex assess` and are not exposed as MCP actions or REST routes because they spawn a local provider subprocess.
-
-`CORTEX_LLM` selects the provider and optional model for **every** LLM operation: skill, MCP, hook, and abuse assessments, including dry-run audit metadata. Set `CORTEX_LLM=codex` (the default, using Codex app-server) or `CORTEX_LLM=gemini` (Gemini CLI). To pin the model globally, use `CORTEX_LLM=codex/gpt-5.5` or `CORTEX_LLM=gemini/gemini-3.1-flash-lite-preview`. An explicit model in `CORTEX_LLM` wins over `--model`; otherwise that existing flag can select a model for one invocation. Empty or unsupported selectors fail without provider fallback.
-
-The selector also works in managed `~/.cortex/.env`; process environment values take precedence. Settings are retained after config loading.
-
-The old `CORTEX_CODEX_MODEL` and `CORTEX_HEADLESS_GEMINI_MODEL` variables are ignored. Command and authentication-home overrides remain installation settings, not provider selectors. `--no-llm` needs no provider configuration or credentials.
-
-The shared LLM runner enforces:
-
-- A global kill switch
-- Global and per-action concurrency limits
-- Per-minute and per-hour rate limits
-- Per-action circuit breakers and cooldowns
-- Invocation timeouts
-- Prompt and output byte caps
-- An explicit background-enrichment gate, disabled by default
-- Durable audit records for successes, failures, timeouts, and policy denials
-
-Default guard values allow one concurrent invocation, three per minute and thirty per hour per action, a 120-second timeout, a 1 MiB prompt cap, and a 256 KiB output cap.
-
-Prompt scrubbing is enabled by default. Skill, MCP, and hook event extraction happens before scrubbed transcript text is persisted, so structured operational signals are retained without requiring raw prompt storage.
-
-## Alerts and notifications
-
-Notifications are optional and disabled by default. When enabled, Cortex uses Apprise as the delivery bridge and a durable SQLite outbox for retry, deduplication, and dead-letter handling.
-
-Built-in evaluators cover:
-
-- OOM kills
-- Containers exiting nonzero
-- fail2ban bans
-- Authelia MFA failures
-- Disk-fill and storage guardrail pressure
-- Ingest queue pressure
-- Complete ingest silence
-- Heartbeat silence
-- Silence from previously active continuous streams
-
-The notification subsystem includes:
-
-- Configurable evaluator cadence
-- Per-rule toggles and thresholds
-- Deduplication windows
-- Outage-scoped silence keys
-- Bounded retry with dead-letter state
-- Recent-firing history
-- Test notifications
-- A scheduled daily digest
-
-By default, continuous stream-silence tracking covers UDP/TCP syslog, agent Docker, Docker stream and event records, and managed file tails. Sporadic sources such as transcripts and shell history are intentionally excluded.
-
-## Interfaces
-
-### CLI
-
-Run `cortex --help` and command-specific `--help` for the generated command tree.
-
-| Group | Purpose |
-| --- | --- |
-| `search`, `filter`, `tail` | Log retrieval |
-| `hosts`, `apps`, `entity`, `graph` | Discovery and topology |
-| `analysis`, `correlate`, `state`, `stats`, `timeline` | Investigation and analytics |
-| `sessions`, `assess` | AI-session queries and local guarded assessments |
-| `alerts` | Error signatures, acknowledgements, and notification history |
-| `ingest`, `heartbeat` | Collectors, agents, file tails, inventory, and heartbeats |
-| `serve`, `mcp` | Full daemon and query-only stdio MCP modes |
-| `doctor`, `status`, `db`, `compose` | Diagnostics and maintenance |
-| `setup`, `update`, `config`, `completions` | Lifecycle and operator tooling |
-
-Examples:
+Or use the command line:
 
 ```bash
+cortex status
+cortex tail -n 20
 cortex search "oom killer" --host devhost --since 1h
 cortex filter --severity err --since 6h
 cortex timeline --since 24h
-cortex sessions search "migration failure"
-cortex graph explain --help
-cortex alerts errors list
-cortex ingest inventory refresh --json
-cortex ingest filetail list
-cortex status
-cortex doctor
 ```
 
-The CLI supports direct/local operation and HTTP operation. REST-backed mode is the normal remote path and uses `CORTEX_URL` plus `CORTEX_API_TOKEN`.
+Start with a small question and follow what you find. For an AI app, the first call to make is `{"action":"status"}`. After that, `tail`, `errors`, `search`, `timeline` and `context` narrow it down.
 
-### MCP
+## Send your logs to Cortex
 
-Cortex exposes one MCP tool named `cortex`. Its required `action` field selects an action from a single authoritative Rust registry. The mechanically generated current count is published in [the live coverage inventory](tests/TEST_COVERAGE.md).
+Cortex can take in logs in several ways. Use one or mix them.
 
-The current scope split is:
-
-- 53 read actions requiring `cortex:read`
-- 6 admin actions requiring `cortex:admin`: `artifact_evidence_record`, `ack_error`, `unack_error`, `file_tails`, `notifications_test`, and `llm_invocations`
-- 1 informational action, `help`, which requires an authenticated context when authentication is mounted but no read/admin scope
-
-#### Complete MCP action catalog
-
-| Domain | Actions |
+| What | How it arrives |
 | --- | --- |
-| Log retrieval | `search`, `filter`, `tail`, `errors`, `get`, `context` |
-| Discovery and health | `hosts`, `apps`, `source_ips`, `status`, `stats`, `ingest_rate`, `silent_hosts`, `clock_skew` |
-| Analytics and correlation | `timeline`, `patterns`, `anomalies`, `compare`, `correlate`, `topic_correlate`, `similar_incidents`, `recurring_error_comparison`, `incident_context` |
-| Fleet and topology | `map`, `host_state`, `fleet_state`, `correlate_state`, `graph`, `compose_status`, `compose_doctor` |
-| AI sessions and scoped evidence | `sessions`, `search_sessions`, `session_investigate`, `evidence_scope`, `abuse`, `abuse_incidents`, `abuse_investigate`, `ai_correlate`, `usage_blocks`, `project_context`, `list_ai_tools`, `list_ai_projects` |
-| AI operational events | `skill_events`, `skill_incidents`, `skill_investigate`, `mcp_events`, `mcp_incidents`, `mcp_investigate`, `hook_events`, `hook_incidents`, `hook_investigate` |
-| Errors and administration | `unaddressed_errors`, `ack_error`, `unack_error`, `notifications_recent`, `notifications_test`, `file_tails`, `llm_invocations`, `artifact_evidence_record` |
-| Reference | `help` |
+| System logs | Over syslog, the standard way for machines and network gear to send logs |
+| Docker logs and events | From the Cortex agent on each machine |
+| Log files | Cortex follows the files you name |
+| Machine health | The agent reports load, memory, disks, network, processes and containers |
+| AI chats | From Claude Code, Codex, Gemini CLI and Antigravity |
+| Shell history and agent commands | The agent sends them, if you allow it |
+| OpenTelemetry data | Logs, metrics and traces over HTTP |
+| A list of what you run | Cortex collects it from your machines and services |
 
-The runtime schema contains per-action flags, defaults, examples, relative cost metadata, and validation. See [docs/mcp/SCHEMA.md](docs/mcp/SCHEMA.md) for the parameter reference.
+### System logs
 
-#### MCP prompts
+Cortex listens for syslog on port 1514, over UDP and TCP. Point your router, switch or server at it. To send a test line from a Linux machine:
 
-Cortex ships twelve reusable infrastructure prompts:
+```bash
+logger -n your-cortex-server -P 1514 --tcp "test from $(hostname)"
+```
+
+Ready-made settings for rsyslog, syslog-ng, WSL and network gear are in [Forwarder templates](docs/contracts/forwarder-dropins.md).
+
+Syslog has no passwords: anyone who can reach the port can send lines. Keep the port inside your network, and set `CORTEX_ALLOWED_SOURCE_CIDRS` to the addresses that may send.
+
+Cortex understands the common syslog formats (RFC 3164 and RFC 5424) and keeps the original line next to what it read from it. It knows more about lines from AdGuard, Authelia, Docker, fail2ban, the Linux kernel, SWAG and reverse proxies. These are the limits it starts with:
+
+- A message can be up to 8 KiB.
+- Up to 512 TCP connections can be open at once. One that is idle for 300 seconds is closed.
+- Lines are saved in groups of up to 100, at least every 500 ms.
+- Up to 10,000 lines can wait to be saved.
+
+### Docker
+
+The best way is the host-local agent: run the Cortex agent on each Docker machine. It reads the local Docker socket and sends the logs on. You don't have to change Docker's own log settings.
+
+There is also an older compatibility mode, where the server fetches logs from other machines' Docker over HTTP. It is off. `CORTEX_DOCKER_HOSTS` turns each name into `http://host:2375`, which has no encryption and no password, so use it only on a closed private network. A hosts file lets you give safer addresses.
+
+### Log files
+
+```bash
+cortex ingest filetail add /var/log/app.log --tag app
+cortex ingest filetail list
+```
+
+Cortex only follows files inside the folders you allowed, and refuses links that lead out of them. In a container it sees one read-only folder for this, not your whole disk.
+
+### Machine health
+
+The agent sends a small report at set times to `POST /v1/heartbeats`, up to 256 KiB each. Cortex uses it to tell you how a machine is doing and when one goes quiet. These reports are kept for a shorter time than logs.
+
+The agent sends new log lines, Docker events, chats and shell history as they appear. It also checks now and then for anything it missed.
+
+### AI chats
+
+Cortex reads chats from these folders:
+
+- Claude Code: `~/.claude/projects`
+- Codex: `~/.codex/sessions` and `~/.codex/worktrees`
+- Gemini CLI: `~/.gemini/tmp`
+- Antigravity on the desktop: `~/.gemini/antigravity/brain/<session>/.system_generated/logs/transcript.jsonl`
+- Antigravity on the command line: `~/.gemini/antigravity-cli/brain/<session>/.system_generated/logs/transcript.jsonl`
+
+For Antigravity it reads only those files, in which Antigravity has already removed private parts. It doesn't open its chat databases.
+
+Besides the text, Cortex notes which skills, MCP tools and hooks were used, when the app writes that down. If an app doesn't, Cortex says so and doesn't count it as zero.
+
+An agent can send chats from another machine, so the AI app and the database don't have to be on the same one.
+
+### OpenTelemetry
+
+Cortex accepts OpenTelemetry data as protobuf over HTTP. It doesn't support gRPC.
+
+| Address | For | Largest request |
+| --- | --- | ---: |
+| `POST /v1/logs` | Logs | 4 MiB |
+| `POST /v1/metrics` | Metrics, up to 5,000 points at a time | 8 MiB |
+| `POST /v1/traces` | Traces | 8 MiB |
+
+All 3 need `CORTEX_TOKEN`, the same token your AI app uses. On a server that setup made, it is in `~/.cortex/.env`. `CORTEX_API_TOKEN` and `CORTEX_API_ADMIN_TOKEN` don't work here. Once the server has this token, it always checks it, also on its own machine. You can leave it out only if the server listens on its own machine and has neither a token nor OAuth, or if `CORTEX_NO_AUTH=true` turns the check off.
+
+Programs that send this data can't sign in through a browser. So if you use OAuth only and the server can be reached from other machines, Cortex won't start until you also set `CORTEX_TOKEN`.
+
+### A list of what you run
+
+```bash
+cortex ingest inventory refresh --json
+cortex ingest inventory status --json
+```
+
+Cortex can look at your machines over SSH and collect what runs there: Compose files, reverse proxy and AdGuard Home settings, processes, disks, projects, Docker, Tailscale, UniFi, Unraid and media services. It checks the identity of each machine before it connects, and removes secrets before it saves anything.
+
+The result is in `~/.cortex/inventory`:
+
+- `normalized/homelab.json`: the cleaned-up list
+- `collection-state.json`: what worked, when, and any warnings
+- `raw/<run-id>/...`: the supporting files, with secrets removed
+
+The `map` action reads that list. It doesn't start a new collection.
+
+## How Cortex works
+
+Cortex is one program. The command line, the web page, the REST API and the MCP tool all use the same code underneath, so they give the same answers and follow the same limits.
+
+```text
+                       WHAT COMES IN
+
+  Syslog UDP/TCP       OpenTelemetry      Docker
+  Log files            Machine health     AI chats
+  Shell history        Agent commands     What you run
+          \               |                    /
+           \              |                   /
+            +---- read, tidy up, remove secrets ----+
+                              |
+                   one SQLite database file
+                              |
+             +----------------+----------------+
+             |                                 |
+      what really arrived            summaries made from it
+      logs, health, chats,           totals, repeating errors,
+      list of what you run           map of how things connect
+             |                                 |
+             +----------------+----------------+
+                              |
+       command line     REST API     MCP tool     web page
+```
+
+The summaries can always be built again. What really arrived is never changed to fit them.
+
+In the background, Cortex removes old logs, keeps the database tidy, follows your files and Docker, looks for repeating errors, sends messages and refreshes the map. Large questions wait for each other, so they can't hold up new logs.
+
+When you stop it, Cortex finishes open requests, gives background work 10 seconds and the last logs 5 seconds, and then tidies the database. A database step that is already running can't be stopped halfway.
+
+### The map of your machines and services
+
+The map connects machines, services, containers, domains, AI projects and repeating errors. Each link says how sure Cortex is, why it thinks so, and which logs show it.
+
+```bash
+cortex graph around host nashost
+cortex graph explain --help
+```
+
+Treat it as a helpful summary. If the map and the logs disagree, believe the logs.
+
+### Errors that keep coming back
+
+Cortex can group errors that repeat, so you see each once with a count. You can mark one as seen, with a note, or take that back. This is off until you set `CORTEX_ERROR_DETECTION_ENABLED=true`.
+
+```bash
+cortex alerts signatures
+```
+
+### Questions about your AI sessions
+
+Cortex can list and search sessions by project, show your activity in blocks of 5 hours, find moments where you got frustrated, and line up a session with what your machines did at the time. All of that is plain counting and searching, with no AI involved.
+
+You can also have an AI judge how well a skill, an MCP tool or a hook works. That runs only from the command line on your own machine, with `cortex assess` (for MCP tools, `cortex sessions mcpassess`). It isn't available over MCP or REST, because it starts another program.
+
+`CORTEX_LLM` picks which one: `codex` (the default) or `gemini`. Add a model to pin it, such as `CORTEX_LLM=codex/gpt-5.5` or `CORTEX_LLM=gemini/gemini-3.1-flash-lite-preview`. That wins over `--model`. If the value is empty or unknown, the command fails and doesn't try another. With `--no-llm` you need neither. The older `CORTEX_CODEX_MODEL` and `CORTEX_HEADLESS_GEMINI_MODEL` are ignored.
+
+These limits keep it in check:
+
+- One at a time, at most 3 a minute and 30 an hour for each kind.
+- It stops after 120 seconds.
+- At most 1 MiB goes in and 256 KiB comes out.
+- If one kind keeps failing, Cortex pauses it for a while.
+- Every run is written down, also when it fails or is refused.
+- `CORTEX_LLM_ENABLED` turns all of it off. Nothing runs in the background unless you allow it.
+
+## Ways to use it
+
+### Command line
+
+`cortex --help` lists every command, and `cortex <command> --help` explains one.
+
+| Command | What it is for |
+| --- | --- |
+| `search`, `filter`, `tail` | Find log lines |
+| `hosts`, `apps`, `entity`, `graph` | See what you have and how it connects |
+| `analysis`, `correlate`, `state`, `stats`, `timeline` | Look into a problem |
+| `artifactevents` | See which skills and other add-ons were used |
+| `sessions`, `assess` | Look at AI sessions |
+| `alerts` | See repeating errors and past messages |
+| `ingest`, `heartbeat` | Collect logs, files and machine health |
+| `serve`, `mcp` | Run the server, or only answer questions |
+| `doctor`, `status`, `db`, `compose` | Check and maintain Cortex |
+| `setup`, `update`, `config`, `completions` | Install, update and configure it |
+
+To ask a server on another machine, set `CORTEX_URL` and `CORTEX_API_TOKEN` and add `--http`, or set `CORTEX_USE_HTTP=true`. Without that, the commands read the database on the machine you are on.
+
+### AI apps (MCP)
+
+Cortex offers one MCP tool named `cortex`. Its `action` field says what to do. There are 62 actions: 55 that only read and need the `cortex:read` permission, 6 that need `cortex:admin` (`artifact_evidence_record`, `ack_error`, `unack_error`, `file_tails`, `notifications_test` and `llm_invocations`), and `help`, which only needs you to be signed in. The [coverage list](tests/TEST_COVERAGE.md) has the current number.
+
+#### All actions
+
+| For | Actions |
+| --- | --- |
+| Finding log lines | `search`, `filter`, `tail`, `errors`, `get`, `context` |
+| Machines, apps and health | `hosts`, `apps`, `source_ips`, `status`, `stats`, `ingest_rate`, `silent_hosts`, `clock_skew` |
+| Looking into a problem | `timeline`, `patterns`, `anomalies`, `compare`, `correlate`, `topic_correlate`, `similar_incidents`, `recurring_error_comparison`, `incident_context` |
+| What you run | `map`, `host_state`, `fleet_state`, `correlate_state`, `graph`, `compose_status`, `compose_doctor` |
+| AI sessions | `sessions`, `session_page`, `search_sessions`, `session_investigate`, `evidence_scope`, `abuse`, `abuse_incidents`, `abuse_investigate`, `ai_correlate`, `usage_blocks`, `project_context`, `list_ai_tools`, `list_ai_projects` |
+| Skills, MCP tools and hooks | `skill_events`, `skill_incidents`, `skill_investigate`, `mcp_events`, `mcp_incidents`, `mcp_investigate`, `hook_events`, `hook_incidents`, `hook_investigate`, `artifact_evidence` |
+| Errors and admin | `unaddressed_errors`, `ack_error`, `unack_error`, `notifications_recent`, `notifications_test`, `file_tails`, `llm_invocations`, `artifact_evidence_record` |
+| Help | `help` |
+
+[docs/mcp/SCHEMA.md](docs/mcp/SCHEMA.md) explains the fields of each.
+
+#### Ready-made prompts
+
+Cortex comes with 12 prompts that walk an AI app through a common problem:
 
 - `infra.incident-triage`
 - `infra.host-health`
@@ -519,262 +388,210 @@ Cortex ships twelve reusable infrastructure prompts:
 - `infra.syslog-forwarding-gap`
 - `infra.after-deploy-check`
 
-See [docs/mcp/PROMPTS.md](docs/mcp/PROMPTS.md) for arguments and output expectations.
+[docs/mcp/PROMPTS.md](docs/mcp/PROMPTS.md) says what each needs and gives back.
 
-#### MCP resources and UI
+#### MCP Apps query widget
 
-The MCP server exposes:
+Apps that can show small web pages in a chat get a search box for your logs. Other apps get the same answers as text. Cortex offers these resources:
 
-| URI | Purpose |
+| Address | What it is |
 | --- | --- |
-| `cortex://schema/mcp-tool` | Live JSON schema for the action-dispatched tool |
-| `cortex://schema/prompt-output` | Schema for structured incident-style prompt output |
-| `ui://cortex/query-widget` | Self-contained MCP Apps search widget |
+| `cortex://schema/mcp-tool` | The fields of the `cortex` tool |
+| `cortex://schema/prompt-output` | The form of a structured incident answer |
+| `ui://cortex/query-widget` | The search box |
 
-The query widget is progressive enhancement. UI-capable MCP hosts can render it; ordinary MCP clients continue receiving the normal text and structured JSON result.
+### Web page
 
-### REST
+Open `/app` on your server, for example `http://127.0.0.1:3100/app`, and paste your `CORTEX_API_TOKEN`. You see the state of Cortex and your machines, recent logs and the map, and you can ask it to look into something. The page forgets the token when you close it, and loads nothing from other sites.
 
-Authenticated JSON routes live under `/api/*` on the shared HTTP listener. They cover the same major query domains as MCP and add operator workflows for session checkpoints, parse errors, database integrity jobs, backup, checkpoint, and vacuum.
+It is an early version for looking into problems, not a full monitoring dashboard.
 
-The versioned investigation API lives under `/api/v1/*` and provides Ask Cortex plus graph entity, neighborhood, explanation, and evidence endpoints for the bundled browser workspace.
+### REST API
 
-REST requires `CORTEX_API_TOKEN`. Privileged maintenance and file-tail workflows can also require `CORTEX_API_ADMIN_TOKEN`.
+The REST API is for your own scripts. It lives under `/api/`, needs `CORTEX_API_TOKEN`, and covers nearly everything above plus database checks and backups. Some admin calls also need `CORTEX_API_ADMIN_TOKEN`. The calls behind the web page are under `/api/v1/`. See [docs/api.md](docs/api.md).
 
-See [docs/api.md](docs/api.md) for the route and response reference.
+### Claude Code plugins
 
-### Browser investigation workspace
+There are 2 plugins in this repository:
 
-The daemon serves a bundled workspace at `/app` and `/app/investigate`. It includes:
-
-- Runtime and schema status
-- Fleet and ingest summaries
-- Ask Cortex investigation requests
-- An interactive Cytoscape graph canvas
-- Evidence inspection
-- A recent-log timeline
-
-The app is embedded into the Rust binary, has no external runtime dependency, uses a restrictive Content Security Policy, and keeps the entered REST bearer token in memory only. The current UI identifies itself as an investigation preview rather than a full general-purpose dashboard.
-
-### Claude Code plugin
-
-`.claude-plugin/plugin.json` packages Cortex as a Claude Code plugin. It declares exactly three surfaces plus configuration:
-
-| Key | Points at |
+| Plugin | What it gives you |
 | --- | --- |
-| `mcpServers` | `plugins/cortex/mcp.json` — HTTP transport to `${user_config.server_url}/mcp` with a `Bearer ${user_config.api_token}` header |
-| `skills` | `plugins/cortex/skills/` — twelve skills |
-| `userConfig` | Server-vs-client mode, `server_url`, `api_token`, auth mode and OAuth fields, syslog/MCP bind host and port, retention and storage budgets, Docker ingest, and fleet hosts |
+| [`plugins/install-cortex`](plugins/install-cortex/README.md) | The `install-cortex` skill, and the connection to your Cortex server |
+| [`plugins/cortex`](plugins/cortex/README.md) | The `using-cortex` and `cortex-snippets` skills, with 11 ready-made ways to look into a problem |
 
-The twelve skills are `cortex`, `frustration-assessment`, `hook-friction-assessment`, `incidents`, `logs`, `mcp-friction-assessment`, `report`, `searching-sessions`, `skill-improvement-assessment`, `topology`, `troubleshoot`, and `version-check`.
+Neither runs anything on its own when Claude Code starts (they have no hooks). After you install, update or change the plugin settings, run `cortex setup pluginhook`. See [docs/plugin/HOOKS.md](docs/plugin/HOOKS.md) for the setup steps and [docs/plugin/PLUGINS.md](docs/plugin/PLUGINS.md) for the plugin files.
 
-The plugin registers **no Claude Code lifecycle hooks** — there is no `hooks` key and no `hooks.json`. Setup is explicit: run `cortex setup pluginhook` (or the `plugins/cortex/scripts/plugin-setup.sh` adapter) after installing, upgrading, or reconfiguring. `just validate-plugin` and `scripts/validate-marketplace.sh` assert the `hooks` key stays absent, and `cargo xtask check-version-sync` asserts the manifest carries no top-level `version`.
+### Health checks
 
-See [docs/plugin/HOOKS.md](docs/plugin/HOOKS.md) for the setup lifecycle and [docs/plugin/PLUGINS.md](docs/plugin/PLUGINS.md) for the manifest reference.
+- `GET /health` says whether Cortex is running. It needs no sign-in, so containers and proxies can use it.
+- `GET /health/full` also says how well logs come in. It needs `CORTEX_TOKEN`; signing in with OAuth is not enough. The cases where it is not checked are the same as for [OpenTelemetry](#opentelemetry).
 
-### Health endpoints
+## Messages when something goes wrong
 
-- `GET /health`: minimal unauthenticated liveness response for containers and proxies
-- `GET /health/full`: detailed health and ingest observability; mounted auth requires `CORTEX_TOKEN` (OAuth alone is insufficient). Explicit loopback and trusted-gateway policies bypass this check.
+Cortex can send you a message through [Apprise](https://github.com/caronc/apprise), which passes it on to the app you use. This is off until you set `CORTEX_NOTIFICATIONS_ENABLED=true`.
 
-## Configuration
+It can tell you about:
 
-### macOS heartbeat agent quick start
+- A program that was killed because memory ran out
+- A container that stopped with an error
+- fail2ban bans
+- Failed second-step sign-ins in Authelia
+- A disk that fills up
+- Logs that come in faster than Cortex can save them
+- No logs at all
+- A machine that stopped reporting its health
+- A log source that used to send all the time and went quiet
 
-From an active desktop login:
+You can turn each on or off and set its limits. Cortex doesn't repeat the same message again and again, tries again when sending fails, and can send a summary every day. Sources that are quiet by nature, such as chats and shell history, don't count as gone quiet.
+
+## Settings
+
+Cortex reads its settings in this order. Later ones win:
+
+1. Its built-in defaults
+2. `config.toml` in the folder where you start it
+3. `.env` in `$CORTEX_HOME`, normally `~/.cortex/.env`
+4. Environment variables
+
+What you get if you change nothing:
+
+| Setting | Default |
+| --- | ---: |
+| Syslog address | `0.0.0.0:1514`, UDP and TCP |
+| Web, REST and MCP address | `127.0.0.1:3100` |
+| Database file | `/data/cortex.db`, unless setup or you choose another |
+| How long logs are kept | 90 days |
+| Most data in the database | 1,024 MiB |
+| Cleanup stops at | 900 MiB, adjusted if you raise the limit a lot |
+| Cleanup runs every | 60 seconds |
+| Open database connections | 8 |
+| Database memory cache | 128 MiB |
+| Database file mapped into memory | 256 MiB |
+| Large questions at a time | 1 |
+| Write-ahead log is tidied at | 256 MiB |
+| Remove secrets from AI chats | On |
+| Messages | Off |
+| Looking for repeating errors | Off |
+| Fetching Docker logs from the server | Off |
+| AI work in the background | Off |
+
+The ones you are most likely to need:
+
+| Variable | What it sets |
+| --- | --- |
+| `CORTEX_HOME` | The folder for settings and working files |
+| `CORTEX_DB_PATH` | The database file |
+| `CORTEX_RECEIVER_HOST`, `CORTEX_RECEIVER_PORT` | Where Cortex listens for syslog |
+| `CORTEX_ALLOWED_SOURCE_CIDRS` | Which addresses may send syslog |
+| `CORTEX_HOST`, `CORTEX_PORT` | Where the web page, REST and MCP are |
+| `CORTEX_TOKEN` | The token for AI apps, agents and OpenTelemetry |
+| `CORTEX_API_TOKEN` | The token for REST, the web page and the remote command line |
+| `CORTEX_API_ADMIN_TOKEN` | An extra token for admin calls over REST |
+| `CORTEX_AUTH_MODE` | `bearer` (a token) or `oauth` (sign in with Google) |
+| `CORTEX_PUBLIC_URL` | The public address, needed for OAuth |
+| `CORTEX_ALLOWED_HOSTS`, `CORTEX_ALLOWED_ORIGINS` | Which names and web pages may talk to Cortex |
+| `CORTEX_RETENTION_DAYS` | How long logs are kept |
+| `CORTEX_MAX_DB_SIZE_MB` | The most data to keep in the database |
+| `CORTEX_MIN_FREE_DISK_MB` | Stop saving when the disk has less free space than this |
+| `CORTEX_FILE_TAIL_ALLOWED_ROOTS` | Folders with files that Cortex may follow |
+| `CORTEX_DOCKER_INGEST_ENABLED` | Let the server fetch Docker logs from other machines |
+| `CORTEX_SCRUB_PROMPTS` | Remove secrets from AI chats |
+| `CORTEX_NOTIFICATIONS_ENABLED` | Send messages |
+| `CORTEX_LLM` | Which AI judges sessions: `codex[/MODEL]` or `gemini[/MODEL]` |
+| `CORTEX_LLM_ENABLED` | Allow that at all |
+| `RUST_LOG` | How much Cortex writes about its own work |
+
+[docs/CONFIG.md](docs/CONFIG.md) has all of them.
+
+### The agent on a Mac
+
+Log in on the Mac's own screen first, then run:
 
 ```bash
 cortex setup heartbeatagent install
 cortex setup heartbeatagent check
 ```
 
-Set `CORTEX_HEARTBEAT_TARGET` and an ingest credential first.
-`CORTEX_API_TOKEN` is query-only and cannot authenticate agent ingest. See the
-authoritative [macOS heartbeat-agent operator
-contract](docs/SETUP.md#10-macos-heartbeat-agent) for capabilities, paths,
-login semantics, migration, recovery, removal, and delivery proof.
+Before that, set `CORTEX_HEARTBEAT_TARGET` to your server's address and `CORTEX_HEARTBEAT_TOKEN` to the server's `CORTEX_TOKEN`. `CORTEX_API_TOKEN` won't work, because it only allows questions. The [Mac agent guide](docs/SETUP.md#10-macos-heartbeat-agent) covers what it can collect, where it keeps files, and how to repair or remove it.
 
-Cortex loads configuration in this order, with later layers winning:
+## Keeping it safe
 
-1. Built-in defaults
-2. A partial `config.toml` in the current working directory
-3. The managed `$CORTEX_HOME/.env` file, normally `~/.cortex/.env`
-4. Process environment variables
+Cortex uses separate tokens, so one that leaks doesn't open everything.
 
-### Important defaults
+**AI apps (MCP)**
 
-| Setting | Default |
-| --- | ---: |
-| Syslog bind | `0.0.0.0:1514` UDP and TCP |
-| HTTP bind | `127.0.0.1:3100` |
-| Database path | `/data/cortex.db` unless setup or environment overrides it |
-| SQLite pool size | 8 connections |
-| SQLite page cache budget | 128 MiB total |
-| SQLite mmap target | 256 MiB |
-| Heavy-read concurrency | 1 |
-| WAL checkpoint threshold | 256 MiB |
-| Log retention | 90 days |
-| Logical database limit | 1,024 MiB |
-| Recovery threshold | 900 MiB, auto-adjusted when the limit is raised substantially |
-| Cleanup cadence | 60 seconds |
-| Notifications | Disabled |
-| Recurring-error scanner | Disabled |
-| Central Docker pull | Disabled |
-| Prompt scrubbing | Enabled |
-| Background LLM enrichment | Disabled |
+- `CORTEX_TOKEN` lets an app sign in. It can only read, unless you set `CORTEX_STATIC_TOKEN_ADMIN=true`.
+- With OAuth, each person signs in and gets read or admin permission.
+- Cortex refuses to listen on your network without a sign-in. The only way around that is to say outright that a gateway you trust does it.
 
-Useful environment variables include:
+**REST**
 
-| Variable | Purpose |
-| --- | --- |
-| `CORTEX_HOME` | Managed configuration and operational home |
-| `CORTEX_DB_PATH` | SQLite database path |
-| `CORTEX_RECEIVER_HOST`, `CORTEX_RECEIVER_PORT` | Syslog listener |
-| `CORTEX_ALLOWED_SOURCE_CIDRS` | Optional syslog sender allowlist |
-| `CORTEX_HOST`, `CORTEX_PORT` | Shared HTTP listener |
-| `CORTEX_TOKEN` | Static MCP, OTLP, heartbeat, and forwarding bearer token |
-| `CORTEX_API_TOKEN` | REST bearer token |
-| `CORTEX_API_ADMIN_TOKEN` | Additional REST admin token where required |
-| `CORTEX_AUTH_MODE` | Static-token or OAuth authentication mode |
-| `CORTEX_PUBLIC_URL` | Public URL used for OAuth and exposure validation |
-| `CORTEX_ALLOWED_HOSTS`, `CORTEX_ALLOWED_ORIGINS` | Host-header and CORS policy |
-| `CORTEX_RETENTION_DAYS` | Log retention |
-| `CORTEX_MAX_DB_SIZE_MB` | Logical database storage budget |
-| `CORTEX_MIN_FREE_DISK_MB` | Optional external free-space write guard |
-| `CORTEX_FILE_TAIL_ALLOWED_ROOTS` | Managed file-tail root allowlist |
-| `CORTEX_DOCKER_INGEST_ENABLED` | Enable central Docker pull compatibility mode |
-| `CORTEX_SCRUB_PROMPTS` | Best-effort AI prompt credential scrubbing |
-| `CORTEX_NOTIFICATIONS_ENABLED` | Enable notification services |
-| `CORTEX_LLM` | Shared provider/model selector: `codex[/MODEL]` or `gemini[/MODEL]`; default `codex` |
-| `CORTEX_LLM_ENABLED` | Global local-assessment kill switch |
-| `RUST_LOG` | Tracing filter |
+- It is not available until you set `CORTEX_API_TOKEN`, which is a different token from `CORTEX_TOKEN`.
+- Sensitive admin calls can need `CORTEX_API_ADMIN_TOKEN` as well.
 
-See [docs/CONFIG.md](docs/CONFIG.md) for the complete reference and validation rules.
+**Incoming data**
 
-## Authentication and trust boundaries
+- Syslog has no sign-in. Protect it with your firewall and `CORTEX_ALLOWED_SOURCE_CIDRS`.
+- OpenTelemetry, machine health, chats, shell history and agent commands need `CORTEX_TOKEN` when it is set.
+- Without a token, those addresses work only from the same machine, unless you set up another protection yourself.
 
-Cortex intentionally separates transport credentials and capabilities.
+**What is stored**
 
-### MCP
+- Cortex tries to remove passwords and tokens from AI chats before it saves them. It can miss some.
+- It removes secrets from the list of what you run.
+- Answers over MCP and REST never include settings files that hold passwords.
+- The agent needs the Docker socket and the inventory needs SSH keys. Both give a lot of access, so give Cortex its own SSH key, not your whole `~/.ssh` folder.
 
-- `CORTEX_TOKEN` authenticates static-token HTTP MCP calls.
-- Static-token callers receive `cortex:read` by default.
-- Set `CORTEX_STATIC_TOKEN_ADMIN=true` only when the token should also receive `cortex:admin`.
-- OAuth mode supports explicit read and admin scopes through the shared authentication layer.
-- Non-loopback unauthenticated binds are rejected unless an explicit trusted-gateway mode is configured.
+Before you let other machines reach Cortex, read [docs/SECURITY.md](docs/SECURITY.md), [docs/GUARDRAILS.md](docs/GUARDRAILS.md) and [docs/OAUTH.md](docs/OAUTH.md).
 
-### REST
+## Storage and backups
 
-- `CORTEX_API_TOKEN` is separate from `CORTEX_TOKEN`.
-- REST refuses to mount without an API token.
-- Sensitive maintenance and file-tail operations can require `CORTEX_API_ADMIN_TOKEN` in addition to the normal REST bearer token.
+Everything is in one SQLite database. The data in it can grow to 1,024 MiB unless you allow more. Cortex deletes the oldest logs when they pass the age you set or when the database gets too big. If cleaning up isn't enough, it stops saving new logs until there is room again. Errors and worse are kept past the age limit, but can still be deleted when space runs out.
 
-### Ingest endpoints
+This limit counts the data in the database, not every file on the disk. SQLite also keeps a file with recent writes (`-wal`), which can grow for a while, so leave spare room. To stop saving when the disk itself runs low, set `CORTEX_MIN_FREE_DISK_MB`, which is off at first.
 
-- Syslog itself is unauthenticated. Use CIDR and network controls.
-- OTLP logs, metrics, and traces, plus heartbeats, AI transcripts, shell history, and agent-command forwarding, use the Cortex bearer-token policy when configured.
-- Unauthenticated forwarding endpoints are loopback-only unless the operator explicitly establishes another trusted boundary.
-
-### Data handling
-
-- AI prompt scrubbing is enabled by default.
-- Inventory is redacted before it reaches the normalized cache.
-- MCP and REST return bounded evidence instead of raw credential-bearing config artifacts.
-- File tails are constrained to configured roots and reject path escapes.
-- Docker endpoints and SSH keys are treated as privileged infrastructure access.
-- Container examples mount a dedicated least-privilege SSH directory rather than a user's complete `~/.ssh`.
-
-Read [docs/SECURITY.md](docs/SECURITY.md), [docs/GUARDRAILS.md](docs/GUARDRAILS.md), and [docs/OAUTH.md](docs/OAUTH.md) before exposing Cortex beyond loopback or a trusted gateway.
-
-## Storage and maintenance
-
-### SQLite model
-
-Cortex uses SQLite with:
-
-- WAL mode
-- A bounded r2d2 connection pool
-- FTS5 external-content indexing with `logs_fts` for the complete log corpus and a transcript-only `ai_logs_fts` projection that indexes message text plus provider scope for AI session search
-- Covering and composite indexes for common filters and timelines
-- Transactional batch writes
-- Durable source checkpoints and parse errors
-- Maintenance job tracking
-- Online backup support
-- Integrity checks, checkpoints, and vacuum workflows
-
-The current schema history contains 66 sequential migrations. CI derives this denominator from `KNOWN_SCHEMA_VERSION` and the migration registry. Migration 64 links previously unmatched traces to existing runs by exact session identity once during upgrade. Migration 63 adds indexed device attribution and a bounded, resumable background history pass that preserves raw authentication and session identity. Migration 60 introduced the transcript-only `ai_logs_fts` projection. Migration 61 rebuilds that derived index with provider scope and adds an AI-only `(timestamp, ai_tool)` index so time-bounded session searches can derive a safe rowid floor before FTS walks common terms. On large transcript histories these one-time derived-index rebuilds can hold the startup write transaction while they populate. Subsequent transcript inserts and deletes maintain `ai_logs_fts` incrementally, while global `logs_fts` remains the full-corpus search index. Server forwarding receipts have a seven-day replay horizon and are removed when their canonical evidence is deleted. The sender spool is intentionally shorter and bounded: an individual source retains at most 3,072 records or 3 MiB and evicts records older than one day; the aggregate spool retains at most 4,096 records or 4 MiB. Eviction removes the original payload and retains a pending gap marker so evidence loss remains visible. Migration 65 allows replacement files to share a retained transcript log across distinct receipt IDs. After receipt expiry, shared transcript replays still check retained source evidence before inserting a new log. Migration 66 records which AI sessions lost rows, so the periodic session rollup recomputes only those sessions; the first refresh after the upgrade still rebuilds all of them once.
-
-### Authoritative and derived data
-
-Authoritative records include:
-
-- Normalized logs and raw frames
-- Hosts and source identities
-- Transcript source, checkpoint, import, and parse-error records
-- Heartbeats and component snapshots
-- Inventory snapshots and collector state
-- Error signatures and acknowledgement events
-- Skill, MCP, and hook events
-- Notification outbox and firing history
-- LLM invocation audit records
-
-Derived accelerators include:
-
-- AI session rollups
-- Hourly timeline rollups
-- Inventory statistics
-- Stream-last-seen state
-- Entity graph tables and evidence relationships
-
-Derived data can be refreshed or rebuilt from authoritative evidence.
-
-### Storage guardrails
-
-The daemon enforces retention and a logical database budget in chunks. It can enter a write-block state before uncontrolled growth damages the host, then resume after recovery thresholds are met. An optional minimum-free-disk guard protects against pressure caused by data outside the Cortex database without deleting Cortex data merely because another application filled the filesystem.
-
-Operational commands:
+If you set `CORTEX_MIN_FREE_DISK_MB` and something else fills the disk, Cortex stops saving but doesn't delete your logs to make room.
 
 ```bash
 cortex db status
 cortex db integrity
 cortex db checkpoint
-cortex db backup --help
+cortex db backup
 cortex db vacuum --help
 ```
 
-Maintenance operations, including synchronous and background integrity checks, share one process-wide single-flight gate and are separately limited from heavy read queries. Concurrent attempts return a retryable busy response.
+Use `cortex db backup` to make a copy. Don't just copy the `.db` file while Cortex is running: the copy can be broken. Only one of these jobs runs at a time. If another is busy, you get a message to try again.
 
-## Deployment and distribution
+### What is the original and what can be rebuilt
 
-### Current identities
+These are the originals:
 
-| Artifact | Current identity |
-| --- | --- |
-| Canonical source repository | `dinglebear-ai/cortex` |
-| Native binary and CLI | `cortex` |
-| npm launcher | `@dinglebear/cortex` |
-| MCP Registry server name | `ai.dinglebear/cortex` |
-| Published OCI image | `ghcr.io/dinglebear-ai/cortex:v<version>` |
+- Log lines, each with the text as it arrived
+- Machines and where their logs come from
+- AI chats, how far each was read, and lines that couldn't be read
+- Machine health reports
+- The list of what you run
+- Repeating errors, and what you marked as seen
+- Skill, MCP tool and hook use
+- Messages sent
+- AI judgements that were run
 
-The source repository and its published artifacts both live under the `dinglebear-ai` organization. The legacy `jmagar` namespace is retired: `scripts/check-public-identity.sh` fails the build on any tracked file that reintroduces it, and the release workflow derives the MCP Registry OCI identifier from the same `REGISTRY`/`IMAGE_NAME` it pushes to, so the two cannot drift apart again.
+Cortex can rebuild these from them:
 
-Container images published before the move remain readable under the legacy namespace for older pinned deployments, but nothing new is pushed there.
+- Session and hourly summaries
+- Inventory totals
+- When each source was last heard
+- The map and its links
 
-### Native and npm
+### Database versions
 
-- The repository ships Linux x86_64, Linux aarch64, macOS arm64, and Windows x86_64 release assets.
-- The npm launcher supports `linux/x64`, `linux/arm64`, `darwin/arm64`, and `win32/x64` and verifies release checksums.
-- Source builds use Rust edition 2024 and the current stable toolchain in CI.
+The database has had 66 sequential schema migrations, which are changes to its layout. Cortex applies new ones when it starts after an update. Most are quick. With a lot of AI chats, migrations 60 and 61 rebuild the chat search and can make that one start take longer. The first refresh after migration 66 rebuilds all session summaries once. Make a backup before you update.
 
-### Docker Compose
+When an agent can't reach the server, it keeps up to 4,096 chat records or 4 MiB, and for one source at most 3,072 records or 3 MiB, for a day. If it has to drop some, it records the gap, so you can see that something is missing. The server remembers for 7 days which records it has already received.
 
-The repository includes:
+## Run it with Docker Compose
 
-- `docker-compose.yml` for a local build from the checkout
-- `docker-compose.prod.yml` for the published image
-- `config/Dockerfile` for a non-root Debian runtime image
-
-Manual Compose deployment expects an external Docker network named `cortex` unless `DOCKER_NETWORK` overrides it:
+`cortex setup start --role server` does this for you. To do it by hand, from a copy of this repository:
 
 ```bash
 docker network inspect cortex >/dev/null 2>&1 || docker network create cortex
@@ -784,64 +601,47 @@ docker compose up -d
 curl -fsS http://127.0.0.1:3100/health
 ```
 
-The preflight resolves the `/backups` bind with Docker Compose's own parser and
-creates the default or `CORTEX_BACKUP_DIR` override at mode `0700`. Compose is
-configured not to create this host path implicitly, preventing root-owned or
-overly permissive backup directories.
+Set `CORTEX_API_TOKEN` in `.env` first, because the server needs it. Another network than `cortex` goes in `DOCKER_NETWORK`.
 
-The Compose files:
+The third command makes the backup folder so that only you can read it. Compose is told not to make that folder itself, because it would belong to root. `CORTEX_BACKUP_DIR` picks another folder.
 
-- Publish syslog on UDP/TCP 1514
-- Publish HTTP to host loopback by default
-- Persist the database in a stable named volume or configured bind mount
-- Run as a non-root UID/GID
-- Mount inventory SSH credentials and workspace data read-only
-- Mount a dedicated file-tail root read-only
-- Use a 2 GiB default memory limit, configurable per host
-- Include a health check and bounded container logs
+- `docker-compose.yml` builds the image from your copy.
+- `docker-compose.prod.yml` uses the published image, `ghcr.io/dinglebear-ai/cortex:v<version>`.
 
-For managed installation and repair:
+Both listen for syslog on port 1514, keep port 3100 on the same machine, run without root rights, store the database in a volume, read your SSH key and folders without being able to change them, and use at most 2 GiB of memory unless you set another limit.
+
+To check and repair a setup:
 
 ```bash
 cortex setup check
 cortex setup repair
 ```
 
-### Host agents
+### Where Cortex is published
 
-Cortex includes setup and runtime support for satellite collection, including:
+| What | Name |
+| --- | --- |
+| Source code | `dinglebear-ai/cortex` |
+| Program | `cortex` |
+| npm package | `@dinglebear/cortex` |
+| MCP Registry | `ai.dinglebear/cortex` |
+| Container image | `ghcr.io/dinglebear-ai/cortex:v<version>` |
 
-- Heartbeat agents
-- Docker stream agents
-- AI-session watch services and timers
-- Shell-history forwarding
-- Agent-command forwarding
-- Completion and debug wrappers
+Downloads exist for Linux x64 and ARM64, macOS ARM64 and Windows x64. The npm package checks what it downloads against its checksum. Images from before the move to `dinglebear-ai` are still under the old name, but get no updates.
 
-Use `cortex setup --help`, `cortex ingest --help`, and `cortex heartbeat --help` for the exact platform-specific command tree.
-
-## Operations
-
-Common operator commands:
+## Everyday commands
 
 ```bash
-# Health and diagnostics
+# Is everything all right?
 cortex status
 cortex doctor
 cortex doctor binary
 
-# Managed setup
+# Check and repair the setup
 cortex setup check
 cortex setup repair
 
-# Database operations
-cortex db status
-cortex db integrity
-cortex db checkpoint
-cortex db backup --help
-cortex db vacuum --help
-
-# Compose lifecycle
+# The container
 cortex compose status
 cortex compose doctor
 cortex compose pull
@@ -849,36 +649,32 @@ cortex compose up
 cortex compose restart
 cortex compose logs
 
-# Collection and inventory
+# What Cortex collects
 cortex ingest inventory status --json
-cortex ingest inventory refresh --json
 cortex ingest filetail list
 cortex sessions doctor
 
-# Updates and configuration
+# Updates and settings
 cortex update --help
 cortex config list
 cortex completions zsh
 ```
 
-The daemon exposes minimal and full health responses, records database maintenance jobs, reports projection and collector degradation, and surfaces ingest queue and write-block state through CLI, REST, and MCP.
+On each machine, `cortex setup` can also install the parts that send chats, shell history and agent commands. See `cortex setup --help`, `cortex ingest --help` and `cortex heartbeat --help`.
 
-## Development and verification
+## What Cortex does not do
 
-### Tooling
+- It runs on one machine with one database. It can't be spread over several.
+- It takes OpenTelemetry over HTTP, not gRPC.
+- It can't check who sends syslog. Your network has to.
+- It doesn't let anyone run their own SQL or edit logs over MCP or REST.
+- `cortex assess` only works with Codex or Gemini CLI installed on your machine.
+- The list of what you run is only as good as the access you give, and as old as the last collection.
+- It isn't built for several customers or for the open internet.
 
-The repository uses:
+## Work on Cortex
 
-- Rust edition 2024
-- `mise` for pinned development tools
-- `just` for common workflows
-- `cargo-nextest` for the hermetic Rust suite
-- `cargo-llvm-cov` for coverage
-- `cargo-deny` for dependency policy
-- Lefthook and `cargo xtask` for local release and pre-push checks
-- A custom soldr-backed Rust compiler wrapper for fast local and CI builds
-
-### Common commands
+Cortex is written in Rust (edition 2024). You also need `mise`, which installs the other tools, and `just`, which runs the common tasks:
 
 ```bash
 mise install
@@ -896,63 +692,34 @@ just validate-plugin
 cargo xtask pre-push
 ```
 
-`just test-live` (also `just live-smoke`) is the canonical fail-closed pull-request subset. It exercises real HTTP JSON-RPC, UDP and TCP syslog ingest, CLI/REST behavior, browser routes, and managed file-tail behavior in a run-owned topology. Run `just live-mcp` for every registered MCP action; the scheduled aggregate combines all authoritative owner profiles. Specialist profiles are documented in [the live qualification guide](docs/LIVE_QUALIFICATION.md). Docker collection has separate agent-deployment tests and a mocked Docker HTTP fixture for central pull.
+`just test-live` (also `just live-smoke`) starts a real Cortex of its own and checks MCP, syslog, the command line, REST, the web page and log files. `just live-mcp` tries every MCP action. The other test sets are in [the live testing guide](docs/LIVE_QUALIFICATION.md).
 
-CI gates include:
+Every pull request is checked for format, lint, tests, matching version numbers, the npm package, leaked secrets and known problems in dependencies. [tests/TEST_COVERAGE.md](tests/TEST_COVERAGE.md) and [docs/RELEASE.md](docs/RELEASE.md) say what is tested where.
 
-- Formatting
-- Clippy with warnings denied
-- Nextest and doctests
-- Version and distribution identity synchronization
-- MCP integration
-- npm launcher checks
-- Secret scanning
-- `cargo-deny`
-- Coverage generation
-- Repository module-size policy
+## More documentation
 
-See [tests/TEST_COVERAGE.md](tests/TEST_COVERAGE.md) and [docs/RELEASE.md](docs/RELEASE.md) for the split between hermetic CI and live-fleet verification.
-
-## Documentation
-
-The code-owned registries and runtime schemas are authoritative for command names, actions, routes, scopes, defaults, and validation. Human documentation explains how to operate those surfaces.
-
-| Document | Purpose |
+| Document | What is in it |
 | --- | --- |
-| [AGENTS.md](AGENTS.md) | Canonical cross-agent instructions; Claude/Gemini aliases are symlinks |
-| [CONTRIBUTING.md](CONTRIBUTING.md) | Checkout, validation, and contribution workflow |
-| [docs/README.md](docs/README.md) | Documentation index and authority map |
-| [docs/ADDING_SOURCES.md](docs/ADDING_SOURCES.md) | Source/provider extension and coverage semantics |
-| [docs/repo/DOCUMENTATION.md](docs/repo/DOCUMENTATION.md) | Documentation ownership and drift prevention |
-| [docs/SETUP.md](docs/SETUP.md) | Installation and deployment walkthrough |
-| [docs/CONFIG.md](docs/CONFIG.md) | Complete configuration reference |
-| [docs/CLI.md](docs/CLI.md) | CLI reference |
-| [docs/api.md](docs/api.md) | REST API reference |
-| [docs/architecture.md](docs/architecture.md) | Runtime and data-flow architecture |
-| [docs/mcp/SCHEMA.md](docs/mcp/SCHEMA.md) | MCP action and parameter schema |
-| [docs/mcp/PROMPTS.md](docs/mcp/PROMPTS.md) | Prompt catalog |
-| [docs/SECURITY.md](docs/SECURITY.md) | Consolidated trust model |
-| [docs/OAUTH.md](docs/OAUTH.md) | OAuth configuration |
-| [docs/INVENTORY.md](docs/INVENTORY.md) | Component and surface inventory |
-| [docs/RELEASE.md](docs/RELEASE.md) | Release and verification gates |
-| [CHANGELOG.md](CHANGELOG.md) | Release history |
+| [docs/SETUP.md](docs/SETUP.md) | Installing and connecting, step by step |
+| [docs/CONFIG.md](docs/CONFIG.md) | Every setting |
+| [docs/CLI.md](docs/CLI.md) | Every command |
+| [docs/api.md](docs/api.md) | The REST API |
+| [docs/mcp/SCHEMA.md](docs/mcp/SCHEMA.md) | The MCP actions and their fields |
+| [docs/mcp/PROMPTS.md](docs/mcp/PROMPTS.md) | The ready-made prompts |
+| [docs/SECURITY.md](docs/SECURITY.md) | Who can do what |
+| [docs/OAUTH.md](docs/OAUTH.md) | Signing in with Google |
+| [docs/runbooks/deploy.md](docs/runbooks/deploy.md) | Backups, updates and going back |
+| [docs/ADDING_SOURCES.md](docs/ADDING_SOURCES.md) | Teaching Cortex a new kind of log |
+| [docs/architecture.md](docs/architecture.md) | How the code fits together |
+| [docs/INVENTORY.md](docs/INVENTORY.md) | A list of all parts |
+| [docs/RELEASE.md](docs/RELEASE.md) | How a version is released |
+| [docs/repo/DOCUMENTATION.md](docs/repo/DOCUMENTATION.md) | How these documents are kept right |
+| [docs/README.md](docs/README.md) | The list of all documents |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | How to send a change |
+| [AGENTS.md](AGENTS.md) | Instructions for AI agents that work on this code |
+| [CHANGELOG.md](CHANGELOG.md) | What changed in each version |
 
-Dated design plans and session logs preserve engineering history, not current public-interface authority. Runbooks are operational guidance unless explicitly marked historical; verify them against the current source and configuration.
-
-## Current boundaries
-
-Cortex is intentionally opinionated:
-
-- It is a single-node SQLite service, not a distributed ingestion cluster.
-- OTLP logs, metrics, and traces are supported over HTTP/protobuf. OTLP/gRPC is outside the current implementation.
-- Syslog does not authenticate senders. Network and CIDR controls matter.
-- The graph is derived evidence, not authoritative configuration state.
-- MCP and REST expose bounded operations, not arbitrary SQL or unaudited log mutation.
-- LLM-backed assessments are local-only and require an operator-controlled installation of the provider selected by `CORTEX_LLM`.
-- Central Docker pull requires privileged read access to Docker endpoints and is disabled by default.
-- Inventory quality depends on collector access, SSH trust, optional API credentials, and cache freshness.
-- The bundled browser app is an investigation workspace preview, not a full monitoring dashboard.
-- Cortex is built for a homelab or small trusted fleet. Internet-facing or multi-tenant deployment requires additional isolation and policy outside the binary.
+Dated plans and session notes show how things were decided. They don't describe how Cortex works today.
 
 ## License
 

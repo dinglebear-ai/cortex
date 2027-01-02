@@ -1,30 +1,27 @@
 ---
-title: "Configuration Reference -- cortex"
+title: "Cortex settings"
 created: 2026-04-04
-updated: 2026-11-07
+updated: 2027-01-02
 ---
 
-# Configuration Reference -- cortex
+# Cortex settings
 
-Complete configuration reference. cortex uses compiled defaults, optional
-TOML config, the shared setup env file, and process environment overrides.
+Every setting of Cortex, its default and what it does. You only need to set what you want to change. Most people never touch more than the tokens and how long logs are kept.
 
 ## Configuration precedence
 
-Precedence (highest to lowest):
-1. Environment variables (always win)
-2. `~/.cortex/.env` (or `$CORTEX_HOME/.env`) when present
-3. `config.toml` in the working directory (partial configs supported -- missing fields keep defaults)
-4. Compiled defaults in `src/config.rs`
+If you set the same thing in several places, the first of these wins:
 
-The setup env file is created and repaired by `cortex setup`. It is loaded
-automatically by installed CLI commands so `cortex stats`, `cortex mcp`, and
-`cortex serve mcp` see the same database path and runtime settings as the
-Docker Compose container. Explicit process environment variables still win.
+1. Environment variables
+2. `~/.cortex/.env` (or `$CORTEX_HOME/.env`), if it exists
+3. `config.toml` in the folder where you start Cortex. It can hold just a few settings
+4. The defaults in `src/config.rs`
+
+`cortex setup` makes and repairs the `.env` file. The installed `cortex` command reads it too, so `cortex stats`, `cortex mcp` and `cortex serve mcp` use the same database and settings as the container.
 
 ## config.toml
 
-The TOML config file at the repo root is used for local development. It is **not** copied into the Docker image -- container deployments use defaults + env vars exclusively.
+This file is for running Cortex without Docker. It is **not** copied into the Docker image: a container uses only the defaults and environment variables.
 
 ```toml
 [receiver]
@@ -43,7 +40,7 @@ retention_days = 90
 wal_mode = true
 max_db_size_mb = 1024
 recovery_db_size_mb = 900
-min_free_disk_mb = 0      # 0 = free-disk guard disabled (default)
+min_free_disk_mb = 0      # 0 = don't look at free disk space (default)
 recovery_free_disk_mb = 0
 cleanup_interval_secs = 60
 
@@ -55,7 +52,7 @@ allowed_hosts = ["cortex.example.com", "cortex.example.com:443"]
 allowed_origins = ["https://cortex.example.com"]
 
 [api]
-# Always-on REST API token — required at server startup.
+# The token for REST. The server doesn't start without it.
 # api_token = "your-api-token"
 
 [docker_ingest]
@@ -85,52 +82,49 @@ background_enrichment_enabled = false
 enabled = true
 ```
 
-Bind host fields (`CORTEX_RECEIVER_HOST` and `CORTEX_HOST`) must be hostnames or IP
-addresses without `:` because their ports are configured separately.
-`allowed_hosts` / `CORTEX_ALLOWED_HOSTS` are RMCP Host-header allow-list
-entries and may include `host:port` values such as `cortex.example.com:443`.
-`allowed_origins` / `CORTEX_ALLOWED_ORIGINS` remain full browser origin URLs
-such as `https://cortex.example.com`.
+`CORTEX_RECEIVER_HOST` and `CORTEX_HOST` take a name or an IP address without `:`, because the port has its own setting. `allowed_hosts` (`CORTEX_ALLOWED_HOSTS`) may include a port, such as `cortex.example.com:443`. `allowed_origins` (`CORTEX_ALLOWED_ORIGINS`) needs the whole address as a browser shows it, such as `https://cortex.example.com`.
 
 ## Environment variables
 
-### Syslog listener (`CORTEX_*`)
+### Syslog
 
-| Variable | Required | Default | Sensitive | Description |
+| Variable | Needed | Default | Secret | What it does |
 | --- | --- | --- | --- | --- |
-| `CORTEX_RECEIVER_HOST` | no | `0.0.0.0` | no | Listen host for UDP+TCP syslog (no port -- use separate setting) |
-| `CORTEX_RECEIVER_PORT` | no | `1514` | no | Listen port shared by UDP and TCP syslog listeners |
-| `CORTEX_MAX_MESSAGE_SIZE` | no | `8192` | no | Max bytes per UDP datagram or newline-delimited TCP frame. Oversized frames are dropped. |
-| `CORTEX_MAX_TCP_CONNECTIONS` | no | `512` | no | Maximum simultaneous TCP syslog connections |
-| `CORTEX_TCP_IDLE_TIMEOUT_SECS` | no | `300` | no | Idle timeout per TCP read before closing inactive connections |
-| `CORTEX_BATCH_SIZE` | no | `100` | no | Entries per batch flush to SQLite |
-| `CORTEX_FLUSH_INTERVAL` | no | `500` | no | Batch flush interval in milliseconds |
-| `CORTEX_WRITE_CHANNEL_CAPACITY` | no | `10000` | no | Internal parsed-message queue capacity |
+| `CORTEX_RECEIVER_HOST` | no | `0.0.0.0` | no | Address Cortex listens on for syslog, without the port |
+| `CORTEX_RECEIVER_PORT` | no | `1514` | no | Port for syslog, UDP and TCP |
+| `CORTEX_MAX_MESSAGE_SIZE` | no | `8192` | no | Largest message in bytes, for each UDP packet or line over TCP. Larger ones are dropped. |
+| `CORTEX_MAX_TCP_CONNECTIONS` | no | `512` | no | How many TCP connections can be open at once |
+| `CORTEX_TCP_IDLE_TIMEOUT_SECS` | no | `300` | no | Seconds of silence before a TCP connection is closed |
+| `CORTEX_BATCH_SIZE` | no | `100` | no | How many lines are saved together |
+| `CORTEX_FLUSH_INTERVAL` | no | `500` | no | Longest wait before lines are saved, in milliseconds |
+| `CORTEX_WRITE_CHANNEL_CAPACITY` | no | `10000` | no | How many lines can wait to be saved |
 
-TCP forwarders can keep a connection open and send multiple newline-delimited syslog frames. The size limit applies to each frame, not to the full TCP connection lifetime. An oversized newline-delimited frame is dropped and later bounded frames on the same connection can still be ingested. An oversized unterminated frame is dropped and the connection is closed because the listener cannot safely find the next frame boundary.
+Over TCP, a sender can keep the connection open and send many lines. The size limit counts for each line. A line that is too long is dropped and the next ones still arrive. If a line that is too long never ends, Cortex closes the connection, because it can't tell where the next one starts.
+
+To limit who may send, set `CORTEX_ALLOWED_SOURCE_CIDRS` to the allowed addresses with commas between them, such as `10.0.0.0/8,192.168.0.0/16`. Cortex drops everything else without an answer.
 
 ### Docker log ingest (`CORTEX_DOCKER_*`)
 
-Current deployments use the host-local cortex agent: each deployed agent reads Docker logs from `unix:///var/run/docker.sock` on its own host and forwards normalized rows into cortex. That is the recommended path because it does not expose a Docker API endpoint on the network.
+The best way is the host-local cortex agent: on each machine it reads Docker logs from `unix:///var/run/docker.sock` and sends them to Cortex. That way no Docker address has to be open on your network.
 
-`CORTEX_DOCKER_*` is the legacy central pull compatibility mode. It lets the cortex server pull stdout/stderr logs from explicit remote Docker Engine HTTP endpoints. Older deployments commonly placed `docker-socket-proxy` in front of those endpoints, but that is no longer the default homelab path.
+`CORTEX_DOCKER_*` is for the older way, the legacy central pull (a compatibility mode). Here the Cortex server itself fetches logs from the Docker addresses of other machines. Many older setups put `docker-socket-proxy` in front of them.
 
-Set `CORTEX_DOCKER_HOSTS` to a comma-separated list of hostnames. Each hostname becomes `http://<host>:2375` with insecure HTTP allowed — use only on trusted private networks.
+Set `CORTEX_DOCKER_HOSTS` to the machine names, with commas between them. Each becomes `http://<host>:2375`, without encryption. Use it only on a private network you trust.
 
 ```env
 CORTEX_DOCKER_HOSTS=edgehost,nashost,devhost
 ```
 
-`CORTEX_DOCKER_HOSTS_FILE` (path to a legacy `[[hosts]]` TOML file) is still accepted as a fallback when `CORTEX_DOCKER_HOSTS` is not set.
+If `CORTEX_DOCKER_HOSTS` isn't set, Cortex reads `CORTEX_DOCKER_HOSTS_FILE`, the path of an older TOML file with `[[hosts]]` entries.
 
-| Variable | Required | Default | Sensitive | Description |
+| Variable | Needed | Default | Secret | What it does |
 | --- | --- | --- | --- | --- |
-| `CORTEX_DOCKER_INGEST_ENABLED` | no | `false` | no | Enable legacy central pull Docker log ingestion |
-| `CORTEX_DOCKER_HOSTS` | yes, if Docker ingest is enabled | (none) | no | Comma-separated hostnames — each becomes `http://<host>:2375` |
-| `CORTEX_DOCKER_RECONNECT_INITIAL_MS` | no | `1000` | no | Initial reconnect delay after host stream failure |
-| `CORTEX_DOCKER_RECONNECT_MAX_MS` | no | `30000` | no | Maximum reconnect delay after repeated failures |
+| `CORTEX_DOCKER_INGEST_ENABLED` | no | `false` | no | Turn on the legacy central pull of Docker logs |
+| `CORTEX_DOCKER_HOSTS` | yes, when this is on | (none) | no | Machine names with commas between them. Each becomes `http://<host>:2375` |
+| `CORTEX_DOCKER_RECONNECT_INITIAL_MS` | no | `1000` | no | First wait before trying a machine again, in milliseconds |
+| `CORTEX_DOCKER_RECONNECT_MAX_MS` | no | `30000` | no | Longest wait when it keeps failing, in milliseconds |
 
-Both the agent and the server use `GET /version` to negotiate the Docker API version before opening streams. For central pull through docker-socket-proxy, enable `VERSION` along with the other read permissions below.
+The agent and the server first ask Docker for its version with `GET /version`. So with docker-socket-proxy, allow `VERSION` along with the others:
 
 ```env
 CONTAINERS=1
@@ -140,23 +134,19 @@ VERSION=1
 POST=0
 ```
 
-`CONTAINERS=1` exposes the broader read-only Docker container API to every client that can reach that endpoint. Bind it on a trusted private network, firewall it so only cortex can connect, or put it behind authenticated TLS. Hosts using plain `http://` must set `allow_insecure_http = true` in the hosts file; otherwise config validation rejects them.
+`CONTAINERS=1` lets everyone who reaches that address read all about your containers, not only the logs. Keep it on a private network you trust, let your firewall pass only Cortex, or put it behind TLS with a sign-in. For a plain `http://` address in the hosts file you also have to set `allow_insecure_http = true`, or Cortex refuses it.
 
-Docker log ingest is tested by path: host-local agent parity tests cover deployed-agent Docker streaming, while the legacy central pull path has a mocked Docker HTTP fixture. For a full legacy integration run, set `CORTEX_DOCKER_INGEST_ENABLED=true` against a disposable Docker-compatible HTTP fixture, emit a unique container stdout/stderr line, and verify it with `search` or `tail`. Container stream rows identify their source as `docker://<host>/<container>/<stream>`. Container lifecycle events such as `create`, `start`, `restart`, `die`, `stop`, `destroy`, `rename`, and `oom` identify their source as `docker-event://<host>/<container>/<action>` and use `facility=docker`.
+Lines from a container have the source `docker://<host>/<container>/<stream>`. Events such as `create`, `start`, `restart`, `die`, `stop`, `destroy`, `rename` and `oom` have `docker-event://<host>/<container>/<action>` and `facility=docker`.
+
+To test the older way, set `CORTEX_DOCKER_INGEST_ENABLED=true` with a throwaway Docker address, print a unique line in a container, and look for it with `search` or `tail`. The automatic tests cover the agent, and use an imitation of Docker for the older way.
 
 ## Push notification text
 
-Cortex sends alerts, daily digests, health checks, and test notifications through
-Apprise as literal text. Messages use short labeled sections and one status emoji.
-They do not require a Markdown or HTML renderer.
+Cortex sends its messages through Apprise as plain text: alerts, the daily summary, health checks and test messages. They have short lines with labels and one emoji for the state, and need no Markdown or HTML.
 
-Structured log fields become readable details such as the problem, cause,
-component, and dropped-item count. Telemetry bookkeeping and normalized error
-signatures stay out of the push message. Full log evidence remains in Cortex.
-Malformed or truncated structured payloads direct the reader to Cortex instead of
-showing raw JSON.
+A message says what the problem is, what caused it, which part has it and how much was lost. Details that only Cortex needs stay out of it, and the full log stays in Cortex. If a log entry can't be read, the message sends you to Cortex and doesn't show raw JSON.
 
-For example, a recurring exporter failure produces this text:
+When sending telemetry keeps failing, for example, you get:
 
 ```text
 🚨 Recurring error on host-01
@@ -172,40 +162,25 @@ Occurrences: 6
 Last seen: 2026-11-07T18:32:27.504Z
 ```
 
-Push bodies are limited to 1,200 characters and titles to 120 characters.
-Long text ends with an ellipsis. Digests summarize up to five hosts and indicate
-when more hosts are available in Cortex. Mention neutralization is preserved;
-literal punctuation does not become visible HTML entities.
+A message has up to 1,200 characters and a title up to 120. Longer text ends with "...". The daily summary names up to 5 machines and says when there are more. Names with an @ can't ping anyone by accident.
 
-This changes presentation only. Notification routing, severity thresholds,
-deduplication, acknowledgements, and delivery retries retain their existing rules.
+The settings decide which messages go out, from which severity, how often, and when to try again.
 
 ## Managed File-Tail Sources
 
-Cortex can tail local log files directly and ingest appended lines through the
-same writer/enrichment path as syslog, Docker, and OTLP. Sources are stored in
-`<data-dir>/file-tails.json`, where `<data-dir>` is the parent directory of
-`CORTEX_DB_PATH`.
+Cortex can follow log files and save each new line like any other log. The list of files is in `<data-dir>/file-tails.json`, next to the database.
 
-Use this for logs that do not naturally reach journald or container stdout,
-such as SWAG nginx access/error logs, SWAG fail2ban logs, Authelia file logs,
-and AdGuard query logs.
+Use this for logs that don't reach journald or Docker on their own, such as the access, error and fail2ban logs of SWAG, Authelia's log file, or AdGuard's query log.
 
-In Docker, mount a host log tree read-only at `/file-tail-root`:
+In Docker, choose the folder with the logs. Cortex sees it as `/file-tail-root` and can't change it:
 
-```bash
+```env
 CORTEX_FILE_TAIL_LOG_VOLUME=/mnt/user/appdata
 ```
 
-Registered paths must be absolute, existing, non-symlink regular files under
-`CORTEX_FILE_TAIL_ALLOWED_ROOTS`. The documented safe default is the dedicated
-`/file-tail-root` mount. To opt into broader roots, mount those directories
-read-only and set an explicit comma-separated allowlist, for example
-`CORTEX_FILE_TAIL_ALLOWED_ROOTS=/file-tail-root,/var/log,/logs`. Sensitive
-Cortex mounts such as `/data`, `/cortex-home`, `/home/cortex/.ssh`, and
-`/home/cortex/workspace` are always rejected. REST management requires both the
-normal API bearer and `X-Cortex-Admin-Token: $CORTEX_API_ADMIN_TOKEN`; MCP
-management requires `cortex:admin`.
+A file must exist, have a full path, be an ordinary file (not a link), and be in a folder from `CORTEX_FILE_TAIL_ALLOWED_ROOTS`. Keep that to `/file-tail-root` if you can. To allow more, mount the folders read-only and list them, for example `CORTEX_FILE_TAIL_ALLOWED_ROOTS=/file-tail-root,/var/log,/logs`. Cortex always refuses its own folders: `/data`, `/cortex-home`, `/home/cortex/.ssh` and `/home/cortex/workspace`.
+
+To change the list over REST, send the usual token and also `X-Cortex-Admin-Token: $CORTEX_API_ADMIN_TOKEN`. Over MCP you need `cortex:admin`.
 
 ```bash
 cortex ingest filetail add /file-tail-root/swag/log/nginx/access.log \
@@ -227,253 +202,182 @@ cortex ingest filetail add /file-tail-root/adguard/var/data/querylog.json \
   --facility local6
 ```
 
-The source id and tag derive from the lowercased file name. With no `--host`,
-the source gets the stable synthetic owner `file-tail-<id>`; Cortex never uses
-the server or container hostname for mounted files. Pass `--host` when the path
-belongs to a real host that should participate in host filters and correlation.
-`--from-start` ingests existing file contents on first open. The default starts
-at EOF so adding a source does not backfill a large historic log unexpectedly.
-After a source is running, Cortex checkpoints `dev`/`inode`/offset in
-`file-tails.json`, resumes from that cursor on restart, reopens on
-rename/create rotation, seeks back to 0 after truncation, and bounds each line
-by `CORTEX_MAX_MESSAGE_SIZE`. Per-row metadata stores `file_tail_id`, `tag`,
-and `path_basename`; full paths are visible only through the admin management
-surface. The runtime reconciles enabled sources periodically and after
-CLI/REST/MCP mutations.
+The ID and the tag come from the file name in lower case. Without `--host`, the lines belong to `file-tail-<id>`, never to the server or the container. Pass `--host` when the file belongs to a real machine and you want to find it there.
+
+Cortex starts at the end of the file, so adding one doesn't pull in years of old logs. `--from-start` reads what is already there. After that it remembers where it was, also over a restart, follows a file that is renamed and made again, and starts at the top when a file is emptied. A line can be as long as `CORTEX_MAX_MESSAGE_SIZE`. Each line keeps the ID, tag and file name. Only an admin sees the full path. A change you make over the command line, REST or MCP takes effect on its own.
 
 ### Host-agent file tails
 
-`CORTEX_AGENT_FILE_TAILS` configures host-agent HTTP forwarding separately from
-managed server file tails. Each `PATH:TAG` source starts at EOF on its first
-installation. Subsequent restarts restore a durable cursor and a bounded
-one-record outbox from `file-tail-<source-hash>.json`, beside the configured
-syslog-forward spool. Preserve that directory across agent redeployments.
-The source hash includes the hostname, target URL, source path, and tag;
-changing those values creates a separate delivery identity and state file.
+The agent on another machine has its own list of files, `CORTEX_AGENT_FILE_TAILS`. Each entry has the form `PATH:TAG`. The first time, the agent starts at the end of the file. After a restart it goes on where it was.
 
-The agent persists pending evidence before POSTing it and preserves its
-idempotency key until a durable acknowledgement is received. It retries
-transient failures, recovers an available rotated inode from a bounded sibling
-search, and forwards an explicit gap record when the previous source cannot be
-recovered or truncation is detected. Prefix and cursor-boundary guards detect
-common rewrites; they do not hash the entire historical file.
+It remembers that in `file-tail-<source-hash>.json`, next to the file it keeps for syslog. Keep that folder when you install the agent again. The name depends on the machine, the server's address, the file and the tag, so if you change one of them, the agent starts over with a new file.
 
-Invalid identities are rejected before forwarding. Permanent HTTP rejections
-stop that source with `file_tail_delivery_operator_action_required`, retaining
-its pending evidence. Repair the source or server configuration and restart
-the agent to resume. Corrupt checkpoints are preserved for operator recovery
-rather than being treated as a fresh installation. File-tail records and
-partial-line buffers are bounded at 64 KiB; oversized records become an explicit
-omission record.
+The agent writes each record down before it sends it, and removes it only when the server has confirmed it. It tries again when the server doesn't answer. If a log file was replaced, it looks for the old one nearby. When it can't find it, or the file was cut short, it reports a gap. It notices most rewritten files, but doesn't compare the whole file.
 
-### MCP server (`CORTEX_*`)
+Entries that aren't right are refused before anything is sent. If the server refuses a record for good, the agent stops with that file, keeps the record and reports `file_tail_delivery_operator_action_required`. Fix the settings of the file or the server and restart the agent. If the file it keeps its place in is damaged, it keeps that for you to look at and doesn't start over. A record can be up to 64 KiB. For a longer one, it reports that something was left out.
 
-| Variable | Required | Default | Sensitive | Description |
+### Web, REST and MCP address
+
+| Variable | Needed | Default | Secret | What it does |
 | --- | --- | --- | --- | --- |
-| `CORTEX_HOST` | no | `127.0.0.1` | no | HTTP listen host for MCP endpoint (loopback by default; non-loopback binds require `CORTEX_TOKEN`, OAuth, or the trusted-gateway pair) |
-| `CORTEX_PORT` | no | `3100` | no | HTTP listen port for MCP endpoint |
-| `CORTEX_TOKEN` | no | (none) | **yes** | Static bearer for `/mcp`, machine ingest (including OTLP HTTP/protobuf `/v1/logs`, `/v1/metrics`, and `/v1/traces`), and `/health/full`. OTLP logs allow 4 MiB request bodies; metrics and traces allow 8 MiB. Generate: `openssl rand -hex 32`. Unset does not disable OAuth; non-loopback startup requires an allowed auth policy. Loopback/trusted-gateway policies bypass static checks; under mounted auth, `/health/full` denies requests without this token. REST uses its separate API tokens. |
-| `CORTEX_TRACE_OTLP_ENDPOINT` | no | (disabled) | no | Opt-in server HTTP request span export. Set in the process environment to a loopback `http://127.0.0.1:3100/v1/traces` URL (adjust port to match `CORTEX_PORT`). Requires `CORTEX_TOKEN` and `CORTEX_TRACE_HOST_NAME` in the process environment. The exporter sends the token as a bearer header. Exported request spans contain only method, static surface group, and status, without URL, query, headers, or body. Health and OTLP receiver routes are excluded from tracing to prevent noise and an export loop. No logs are exported. |
-| `CORTEX_TRACE_HOST_NAME` | when trace export is enabled | (none) | no | The machine's stable host identity on exported spans. Set in the process environment. |
-| `CORTEX_TRACE_SAMPLE_RATIO` | no | `0.1` | no | Fraction of server HTTP request traces to sample, from `0` to `1`. Set to `1` temporarily for qualification, then restore the desired production fraction. |
-| `CORTEX_ALLOWED_HOSTS` | no | (none) | no | Extra comma-separated Host header values for RMCP Host validation |
-| `CORTEX_ALLOWED_ORIGINS` | no | (none) | no | Extra comma-separated browser origins for RMCP Origin validation |
+| `CORTEX_HOST` | no | `127.0.0.1` | no | Address for the web page, REST and MCP. The default is this machine only. Any other needs `CORTEX_TOKEN`, OAuth, or both settings that say a gateway you trust does the sign-in |
+| `CORTEX_PORT` | no | `3100` | no | Port for the web page, REST and MCP |
+| `CORTEX_TOKEN` | no | (none) | **yes** | The token for `/mcp`, for everything agents and OpenTelemetry send (`/v1/logs`, `/v1/metrics`, `/v1/traces`), and for `/health/full`. Make one with `openssl rand -hex 32`. A request can hold 4 MiB of logs, or 8 MiB of metrics or traces. OAuth works without it. If other machines can reach Cortex, it needs this or another sign-in to start. Once it is set, it is always checked, also for calls from this machine. Nothing is checked only when Cortex listens on this machine alone with no token and no OAuth, or when `CORTEX_NO_AUTH=true` turns the check off. REST has its own tokens. |
+| `CORTEX_TRACE_OTLP_ENDPOINT` | no | (disabled) | no | Lets Cortex record traces of its own requests. Set it as a real environment variable to `http://127.0.0.1:3100/v1/traces`, with your `CORTEX_PORT`. It also needs `CORTEX_TOKEN` and `CORTEX_TRACE_HOST_NAME` there, and sends the token along. A trace holds only the method, the kind of address and the status: no address, search words, headers or content. Health checks and the OpenTelemetry addresses are left out. No logs are sent. |
+| `CORTEX_TRACE_HOST_NAME` | when traces are on | (none) | no | The name of this machine in those traces. Set it as a real environment variable. |
+| `CORTEX_TRACE_SAMPLE_RATIO` | no | `0.1` | no | The share of requests to record, from `0` to `1`. Set it to `1` for a test, and back afterwards. |
+| `CORTEX_ALLOWED_HOSTS` | no | (none) | no | More names under which Cortex may be reached, with commas between them |
+| `CORTEX_ALLOWED_ORIGINS` | no | (none) | no | Web pages that may talk to Cortex from a browser, with commas between them |
 
-### Non-MCP API (`CORTEX_API_*`)
+### REST (`CORTEX_API_*`)
 
-The plain JSON API is **always on**: it is mounted under `/api/*` on the same HTTP listener and requires its own bearer token. The server fails to start (on the `serve mcp` path) when no token is configured; `cortex setup repair` generates one if missing.
+REST is **always on**, under `/api/*` at the same address, and has its own token. The server doesn't start without one. `cortex setup repair` makes one if it is missing.
 
-| Variable | Required | Default | Sensitive | Description |
+| Variable | Needed | Default | Secret | What it does |
 | --- | --- | --- | --- | --- |
-| `CORTEX_API_TOKEN` | yes | (none) | **yes** | Bearer token for `/api/*` routes — required at startup |
-| `CORTEX_API_ADMIN_TOKEN` | for REST admin mutations | (none) | **yes** | Extra token sent as `X-Cortex-Admin-Token` for admin REST mutations, including `/api/file-tails`, `/api/sessions/prune-checkpoints`, `/api/db/integrity/background`, `/api/db/checkpoint`, `/api/db/vacuum`, and `/api/db/backup`. The normal API bearer is still required. |
+| `CORTEX_API_TOKEN` | yes | (none) | **yes** | The token for `/api/*`. The server needs it to start |
+| `CORTEX_API_ADMIN_TOKEN` | for admin changes over REST | (none) | **yes** | A second token, sent as `X-Cortex-Admin-Token`, for admin changes: `/api/file-tails`, `/api/sessions/prune-checkpoints`, `/api/db/integrity/background`, `/api/db/checkpoint`, `/api/db/vacuum`, and `/api/db/backup`. You still need the usual token too. |
 
-### Shared LLM selection (`CORTEX_LLM`)
+### Which AI judges sessions (`CORTEX_LLM`)
 
-Every skill, MCP, hook and abuse assessment uses the same `CORTEX_LLM`
-selector, including dry-run metadata. The selector and provider installation
-settings are captured during configuration loading, so values in the managed
-`~/.cortex/.env` work without exporting them. Process environment values override
-managed-file values. Set it to `codex` (the default, using
-Codex app-server) or `gemini` (Gemini CLI). Pin a model for all operations
-with `provider/MODEL`, for example `codex/gpt-5.5` or
-`gemini/gemini-3.1-flash-lite-preview`.
+When you ask Cortex to judge a skill, an MCP tool, a hook or a session, it runs an AI on your own machine. `CORTEX_LLM` picks which: `codex` (the default, through the Codex app server) or `gemini` (Gemini CLI). To always use one model, add it: `codex/gpt-5.5` or `gemini/gemini-3.1-flash-lite-preview`. You can put it in `~/.cortex/.env`. An environment variable wins over that file.
 
-A model in `CORTEX_LLM` takes precedence over `--model`. With a provider-only
-selector, the existing `--model` flag remains available; otherwise Codex uses
-its server default and Gemini uses `gemini-3.1-flash-lite-preview`.
-Empty, malformed or unsupported selectors fail without switching providers.
-`--no-llm` bypasses provider selection and needs no provider credentials.
-The old `CORTEX_CODEX_MODEL` and `CORTEX_HEADLESS_GEMINI_MODEL` variables
-are ignored; move model selection into `CORTEX_LLM`.
+A model in `CORTEX_LLM` wins over `--model`. If you name no model at all, Codex uses its own default and Gemini uses `gemini-3.1-flash-lite-preview`. If the value is empty or not one of these, the command fails and doesn't try another. With `--no-llm` you need none of this. The older `CORTEX_CODEX_MODEL` and `CORTEX_HEADLESS_GEMINI_MODEL` are ignored, so move the model into `CORTEX_LLM`.
 
-Both providers run locally with isolated temporary homes. Codex links only the
-authoritative `auth.json` into its isolated home, so the provider persists OAuth
-refreshes directly rather than losing them in a disposable copy. Cortex never
-copies credentials back over a newer login. On Windows this requires Developer
-Mode or permission to create file symlinks. Codex starts an ephemeral app-server
-task with no environments or dynamic tools, disables shell and web tools, and
-rejects unexpected tool activity. This requires an app-server version supporting
-`thread/start.environments`; use a compatible Codex installation. Gemini copies
-its auth files, disables MCP servers, hooks and
-context-file loading, and parses streamed assistant text. Installation and
-authentication locations can still be configured separately:
+Both run in their own temporary home folder. For Codex, Cortex links your real `auth.json` into it, so a renewed sign-in is kept, and never copies an older sign-in over a newer one. On Windows, that needs Developer Mode or the right to make file links. Codex runs without tools, shell or web access, and Cortex stops it if it tries to use any. Your Codex has to be new enough to support `thread/start.environments`. For Gemini, Cortex copies its sign-in files and turns off MCP servers, hooks and context files.
 
-| Variable | Required | Default | Sensitive | Description |
+| Variable | Needed | Default | Secret | What it does |
 | --- | --- | --- | --- | --- |
-| `CORTEX_LLM` | no | `codex` | no | Shared provider and optional model: `codex[/MODEL]` or `gemini[/MODEL]` |
-| `CORTEX_CODEX_CMD` | no | `codex` | no | Codex executable path or command name |
-| `CORTEX_CODEX_HOME` | no | `$CODEX_HOME` or `$HOME/.codex` | maybe | Absolute source directory containing Codex `auth.json` |
-| `CORTEX_HEADLESS_GEMINI_CMD` | no | `gemini` | no | Gemini CLI executable path or command name |
-| `CORTEX_HEADLESS_GEMINI_HOME` | no | `$HOME` | maybe | Absolute source home containing `.gemini` auth files |
-| `CORTEX_LLM_COMPLETION_TIMEOUT_SECS` | no | — | no | **Deprecated, ignored.** Use `[llm].timeout_secs` for the shared invocation timeout. |
+| `CORTEX_LLM` | no | `codex` | no | Which AI, and the model if you like: `codex[/MODEL]` or `gemini[/MODEL]` |
+| `CORTEX_CODEX_CMD` | no | `codex` | no | The Codex program, as a name or path |
+| `CORTEX_CODEX_HOME` | no | `$CODEX_HOME` or `$HOME/.codex` | maybe | Full path of the folder with Codex's `auth.json` |
+| `CORTEX_HEADLESS_GEMINI_CMD` | no | `gemini` | no | The Gemini CLI program, as a name or path |
+| `CORTEX_HEADLESS_GEMINI_HOME` | no | `$HOME` | maybe | Full path of the home folder with Gemini's `.gemini` sign-in files |
+| `CORTEX_LLM_COMPLETION_TIMEOUT_SECS` | no | none | no | **No longer used.** Set `[llm].timeout_secs` instead. |
 
-### LLM invocation guard (`CORTEX_LLM_*`, `[llm]`)
+### Limits for that AI (`CORTEX_LLM_*`, `[llm]`)
 
-Shared by every LLM-backed assessment feature (`ai_assess`, `skill_assess`,
-`mcp_assess` and `hook_assess`). `LlmRunner`
-(`src/app/llm_runner.rs`) enforces global/per-action concurrency limits,
-per-action rate limits, a consecutive-failure circuit breaker, a per-invocation
-timeout, prompt/output byte caps (enforced before streaming provider output), a global + per-action kill switch, and writes
-every invocation attempt — including denials — to the `llm_invocations` audit
-table (see the `llm_invocations` MCP action / `GET /api/sessions/llm-invocations`
-/ `cortex sessions llminvocations`).
+The same limits count for `ai_assess`, `skill_assess`, `mcp_assess` and `hook_assess`: how many run at once, how many a minute and an hour, how long one may take, and how much text goes in and out. When one kind keeps failing, Cortex pauses it. Every try is written down, also a refused one. See them with `cortex sessions llminvocations`, `GET /api/sessions/llm-invocations` or the MCP action `llm_invocations`. The code is in `src/app/llm_runner.rs`.
 
-> **Behavior change:** prior to this release, `cortex sessions assess` had no
-> concurrency guard — multiple overlapping invocations ran in parallel. As of
-> this release it routes through `LlmRunner`, whose defaults
-> (`max_concurrent=1`, `max_per_action_concurrent=1`) mean a second concurrent
-> `assess` call is now REJECTED with a concurrency-limited error instead of
-> running alongside the first. Raise `[llm].max_concurrent` /
-> `[llm].max_per_action_concurrent` if your workflow depends on concurrent
-> assessments.
+Only one runs at a time. If you start a second `cortex sessions assess` while the first is busy, it is refused. To run more at once, raise `[llm].max_concurrent` and `[llm].max_per_action_concurrent`.
 
-| Variable | Required | Default | Sensitive | Description |
+| Variable | Needed | Default | Secret | What it does |
 | --- | --- | --- | --- | --- |
-| `CORTEX_LLM_ENABLED` | no | `true` | no | Global kill switch — `false` denies every LLM invocation immediately (still audited with status `disabled`) |
+| `CORTEX_LLM_ENABLED` | no | `true` | no | `false` refuses every run. They are still written down, as `disabled` |
 
-Fields without a dedicated env override (`max_concurrent`,
-`max_per_action_concurrent`, `max_invocations_per_minute`,
-`max_invocations_per_hour`, `failure_threshold`, `cooldown_secs`,
-`timeout_secs`, `max_prompt_bytes`, `max_output_bytes`,
-`background_enrichment_enabled`, `[llm.actions.<name>].enabled`) are set via
-`config.toml`'s `[llm]` section — see the sample above. Defaults match the
-sample TOML block; per-action tables (e.g. `[llm.actions.ai_assess]`) default
-to `enabled = true` when omitted, except `background_enrich`, which is gated
-separately by `background_enrichment_enabled` (default `false`) regardless of
-its own table.
+The other limits have no environment variable. Set them in the `[llm]` part of `config.toml`, as in the example at the top, which shows the defaults: `max_concurrent`, `max_per_action_concurrent`, `max_invocations_per_minute`, `max_invocations_per_hour`, `failure_threshold`, `cooldown_secs`, `timeout_secs`, `max_prompt_bytes`, `max_output_bytes`, `background_enrichment_enabled` and `[llm.actions.<name>].enabled`. Each kind is on unless you turn it off. `background_enrich` is the exception: only `background_enrichment_enabled` turns it on, and that is `false`.
 
-### Storage (`CORTEX_*`)
+### Storage
 
-| Variable | Required | Default | Sensitive | Description |
+| Variable | Needed | Default | Secret | What it does |
 | --- | --- | --- | --- | --- |
-| `CORTEX_DB_PATH` | no | `/data/cortex.db` | no | Path to SQLite database file |
-| `CORTEX_POOL_SIZE` | no | `8` | no | SQLite connection pool size (must be >= 6); reads get `pool_size - 4` permits, the other 4 being reserved for the writer lanes that bypass the read semaphore |
-| `CORTEX_SQLITE_PAGE_CACHE_MB` | no | `128` | no | Total SQLite page-cache budget across the pool; divided by `pool_size` before `PRAGMA cache_size` |
-| `CORTEX_SQLITE_MMAP_MB` | no | `256` | no | Bounded SQLite mmap size; resident mapped pages may still count toward cgroup memory |
-| `CORTEX_HEAVY_READ_CONCURRENCY` | no | `1` | no | Shared service-layer limiter for SQLite-heavy reads |
-| `CORTEX_WAL_CHECKPOINT_MB` | no | `256` | no | WAL size threshold for bounded PASSIVE checkpoint attempts |
-| `CORTEX_RETENTION_DAYS` | no | `90` | no | Days to retain logs and `llm_invocations` audit rows before automatic hourly purge (0 = keep forever for both) |
+| `CORTEX_DB_PATH` | no | `/data/cortex.db` | no | The SQLite database file |
+| `CORTEX_POOL_SIZE` | no | `8` | no | Open database connections, at least 6. 4 are kept for writing, the rest are for reading |
+| `CORTEX_SQLITE_PAGE_CACHE_MB` | no | `128` | no | Memory for SQLite's cache in MiB, shared by all connections |
+| `CORTEX_SQLITE_MMAP_MB` | no | `256` | no | How much of the file SQLite maps into memory, in MiB. It can count toward the container's memory |
+| `CORTEX_HEAVY_READ_CONCURRENCY` | no | `1` | no | How many large questions run at once |
+| `CORTEX_WAL_CHECKPOINT_MB` | no | `256` | no | From which size in MiB SQLite's write-ahead log is tidied up |
+| `CORTEX_RETENTION_DAYS` | no | `90` | no | Days that logs and the record of AI runs are kept. Cleanup runs every hour. 0 keeps them forever |
 
-### Storage budget (`CORTEX_*`)
+### How big the database may get
 
-| Variable | Required | Default | Sensitive | Description |
+| Variable | Needed | Default | Secret | What it does |
 | --- | --- | --- | --- | --- |
-| `CORTEX_MAX_DB_SIZE_MB` | no | `1024` | no | Soft limit for logical DB size in MB; breach deletes oldest logs (0 = disable) |
-| `CORTEX_RECOVERY_DB_SIZE_MB` | no | `900` | no | Cleanup target after DB-size breach (must be < max) |
-| `CORTEX_MIN_FREE_DISK_MB` | no | `0` | no | Minimum free disk space in MB — **disabled by default**. A breach blocks writes; it does not delete data. |
-| `CORTEX_RECOVERY_FREE_DISK_MB` | no | `0` | no | Hysteresis target before writes resume after a free-disk breach (must be > min when enabled) |
-| `CORTEX_CLEANUP_INTERVAL_SECS` | no | `60` | no | Storage budget enforcement interval in seconds (minimum 5) |
-| `CORTEX_CLEANUP_CHUNK_SIZE` | no | `2000` | no | Rows deleted per chunk during enforcement (1 to 1,000,000) |
-| `CORTEX_ERR_FLOOR_WINDOW_HOURS` | no | `24` | no | err+ rows received within this window are protected from disk-pressure deletion (0 = disable floor) |
-| `CORTEX_ERR_FLOOR_PER_SOURCE_CAP` | no | `10000` | no | Max protected err+ rows per source IP within the floor window (0 = disable floor) |
+| `CORTEX_MAX_DB_SIZE_MB` | no | `1024` | no | The most data in the database, in MB. Above it, the oldest logs are deleted. 0 means no limit. The `-wal` file with recent writes doesn't count, so leave spare room on the disk |
+| `CORTEX_RECOVERY_DB_SIZE_MB` | no | `900` | no | Cleanup goes on until the database is this small. Has to be less than the limit |
+| `CORTEX_MIN_FREE_DISK_MB` | no | `0` | no | Least free disk space in MB, **off by default**. Below it, Cortex stops saving. It doesn't delete anything |
+| `CORTEX_RECOVERY_FREE_DISK_MB` | no | `0` | no | Cortex saves again when this much is free. Has to be more than the minimum |
+| `CORTEX_CLEANUP_INTERVAL_SECS` | no | `60` | no | Seconds between 2 checks, at least 5 |
+| `CORTEX_CLEANUP_CHUNK_SIZE` | no | `2000` | no | Lines deleted in one go, from 1 to 1,000,000 |
+| `CORTEX_ERR_FLOOR_WINDOW_HOURS` | no | `24` | no | Errors and worse from this many last hours aren't deleted to make room. 0 turns that off |
+| `CORTEX_ERR_FLOOR_PER_SOURCE_CAP` | no | `10000` | no | At most this many of them for each sender. 0 turns that off |
 
-### Logging
+### Cortex's own log
 
-| Variable | Required | Default | Sensitive | Description |
+| Variable | Needed | Default | Secret | What it does |
 | --- | --- | --- | --- | --- |
-| `RUST_LOG` | no | `info` | no | Rust tracing filter directive. Examples: `debug`, `cortex=debug,tower_http=info`, `trace` |
+| `RUST_LOG` | no | `info` | no | How much Cortex writes about its own work, such as `debug`, `trace` or `cortex=debug,tower_http=info` |
 
-### Docker / container
+### Container
 
-| Variable | Required | Default | Sensitive | Description |
+| Variable | Needed | Default | Secret | What it does |
 | --- | --- | --- | --- | --- |
-| `CORTEX_UID` | no | `1000` | no | Container user ID |
-| `CORTEX_GID` | no | `1000` | no | Container group ID |
-| `CORTEX_FILE_TAIL_GROUP` | no | `adm` | no | Extra container group added by Compose so the non-root cortex user can read group-owned log files mounted at `/file-tail-root`; set a numeric gid if your host log-reader group differs |
-| `CORTEX_RECEIVER_PORT` | no | `1514` | no | Host-side syslog port mapping |
-| `CORTEX_PORT` | no | `3100` | no | Host-side MCP port mapping |
-| `CORTEX_MCP_BIND` | no | `127.0.0.1` | no | Host interface the MCP port is published on (loopback by default; set `0.0.0.0` only with `CORTEX_TOKEN`) |
-| `CORTEX_DATA_VOLUME` | no | `cortex-data` | no | Named Docker volume for `/data` |
-| `CORTEX_BACKUP_DIR` | no | `${HOME}/.cortex/backups` | no | Off-volume host directory mounted at `/backups` for scheduled recovery artifacts |
-| `CORTEX_HOME_VOLUME` | no | `~/.cortex` | no | Shared cortex home (inventory cache, setup env) mounted at `/cortex-home` |
-| `CORTEX_SSH_VOLUME` | no | `~/.cortex/ssh` | no | Dedicated SSH key dir mounted read-only at `/home/cortex/.ssh` for inventory collection. Never point at `~/.ssh` — see `docs/SECURITY.md` |
-| `CORTEX_VERSION` | no | current release | no | Image tag pulled by `docker-compose.prod.yml` (kept in version canon) |
-| `DOCKER_NETWORK` | no | `cortex` | no | External Docker network name |
+| `CORTEX_UID` | no | `1000` | no | User ID in the container |
+| `CORTEX_GID` | no | `1000` | no | Group ID in the container |
+| `CORTEX_FILE_TAIL_GROUP` | no | `adm` | no | An extra group, so that Cortex can read log files in `/file-tail-root`. Use a group number if the group on your machine is another |
+| `CORTEX_RECEIVER_PORT` | no | `1514` | no | Syslog port on your machine |
+| `CORTEX_PORT` | no | `3100` | no | Web, REST and MCP port on your machine |
+| `CORTEX_MCP_BIND` | no | `127.0.0.1` | no | Which address of your machine that port is open on. The default is this machine only. Set `0.0.0.0` only together with `CORTEX_TOKEN` |
+| `CORTEX_DATA_VOLUME` | no | `cortex-data` | no | Docker volume for `/data` |
+| `CORTEX_BACKUP_DIR` | no | `${HOME}/.cortex/backups` | no | Folder on your machine for the scheduled backups, seen as `/backups` |
+| `CORTEX_HOME_VOLUME` | no | `~/.cortex` | no | Cortex's folder with the settings and the inventory, seen as `/cortex-home` |
+| `CORTEX_SSH_VOLUME` | no | `~/.cortex/ssh` | no | Folder with an SSH key just for the inventory, seen read-only as `/home/cortex/.ssh`. Never use your own `~/.ssh`, see [SECURITY.md](SECURITY.md) |
+| `CORTEX_VERSION` | no | current release | no | The version that `docker-compose.prod.yml` uses |
+| `DOCKER_NETWORK` | no | `cortex` | no | Name of the Docker network |
 
 ## Storage budget behavior
 
-The two guards behave differently:
+Two limits look alike but work differently:
 
-1. **DB-size guard** (enabled by default): when logical DB size exceeds `max_db_size_mb`, the oldest logs are deleted in chunks until size drops below `recovery_db_size_mb`. err+ rows inside the floor (`err_floor_window_hours` × `err_floor_per_source_cap`) are excluded from the deletable set.
-2. **Free-disk guard** (disabled by default): low free disk is an external condition cortex cannot fix by deleting its own data, so a breach **blocks new writes** instead of self-trimming. Writes resume once free disk rises above `recovery_free_disk_mb` (hysteresis prevents oscillation).
-3. **Write blocking**: if DB-size cleanup cannot recover enough space (e.g. no more deletable logs), the batch writer also blocks new writes until storage becomes healthy.
-4. **Enforcement interval**: checked every `cleanup_interval_secs` seconds (default 60). The age-based retention purge is separate and runs hourly.
+1. **Size of the database** (on by default). Above `max_db_size_mb`, Cortex deletes the oldest logs until the database is smaller than `recovery_db_size_mb`. It keeps recent errors, as set with `err_floor_window_hours` and `err_floor_per_source_cap`. If that doesn't free enough, it stops saving new logs until there is room.
+2. **Free space on the disk** (off by default). When something else fills the disk, deleting Cortex's logs wouldn't solve it. So Cortex only **stops saving**, and goes on when more than `recovery_free_disk_mb` is free.
 
-Set both `max_db_size_mb` and `min_free_disk_mb` to 0 (with their recovery targets at 0) to disable all storage enforcement.
+Cortex checks both every `cleanup_interval_secs` seconds (60 by default). Deleting logs that are too old is separate and happens every hour.
+
+To turn all of this off, set `max_db_size_mb` and `min_free_disk_mb` and both of their recovery values to 0.
 
 ## SQLite migration upgrades
 
-Startup creates missing schema objects automatically. Small migrations are expected to complete quickly, but heavyweight migrations on a populated database can hold SQLite's write lock before syslog listeners and `/health` are ready. The server logs an operator-visible `Migration N: starting ...` message before such work and a completion message with elapsed time.
+When you start a new version, Cortex changes the layout of the database if it needs to. That is usually quick. With a large database it can take a while, and until it is done, Cortex takes in no logs and `/health` doesn't answer. Its log shows `Migration N: starting ...` and, at the end, how long it took.
 
-**One-time `auto_vacuum` conversion VACUUM:** the first startup against a database that is not yet `auto_vacuum=INCREMENTAL` runs a full `VACUUM` to convert it. This is logged loudly at startup and can take minutes on large databases — treat it like a heavy migration (backup first, expect `/health` and the listeners to be unavailable until it completes). It runs once; subsequent startups skip it.
+**Once, a full clean-up.** A database from an old version, not yet set to `auto_vacuum=INCREMENTAL`, gets a full `VACUUM` at the first start. With a large database that takes minutes, and the log says so clearly. It happens only once.
 
-For populated databases, treat heavy migrations as a planned upgrade step:
+Before you update a large database:
 
-1. Stop or quiet high-volume senders if packet loss is unacceptable.
-2. Take a WAL-safe backup with `scripts/backup.sh` or `sqlite3 /data/cortex.db ".backup /data/syslog-pre-upgrade.db"`.
-3. Start the upgraded container or binary and watch `docker compose logs -f cortex` or the relevant service log for migration start/completion lines.
-4. Wait for `curl -sf http://localhost:3100/health` to succeed.
-5. Run `cortex stats --json` or `mcporter call ... action=stats` and confirm `total_logs`, storage metrics, and `write_blocked` match expectations.
+1. Stop the busiest senders if you can't afford to lose lines.
+2. Make a backup with `cortex db backup`, `scripts/backup.sh` or `sqlite3 /data/cortex.db ".backup /data/cortex-before-update.db"`.
+3. Start the new version and follow its log, for example with `docker compose logs -f cortex`.
+4. Wait until `curl -sf http://localhost:3100/health` answers.
+5. Run `cortex stats --json` and check that `total_logs` and the sizes look right and that `write_blocked` is false.
 
-If a migration must be abandoned, stop the new process before changing files, restore the WAL-safe backup, and restart the previous image or binary. See [RELEASE.md](RELEASE.md) for the current deploy gate checklist.
+To give up and go back, stop the new version first, then put the backup back and start the old one. [RELEASE.md](RELEASE.md) has the full checklist.
 
 ## Validation rules
 
-- `CORTEX_POOL_SIZE` must be > 0
-- `CORTEX_SQLITE_PAGE_CACHE_MB` must be > 0 and its derived KiB-per-connection value must fit SQLite's signed PRAGMA range
-- `CORTEX_SQLITE_MMAP_MB` derived bytes must fit SQLite's signed PRAGMA range
-- `CORTEX_HEAVY_READ_CONCURRENCY` must be > 0
-- `CORTEX_WAL_CHECKPOINT_MB` must be > 0. With WAL and either storage guard enabled, periodic maintenance handles checkpoints at this threshold. A long read can delay the checkpoint and temporarily grow the WAL above the threshold. With both guards disabled, SQLite keeps its automatic checkpoints.
-- `recovery_db_size_mb` must be > 0 and < `max_db_size_mb` when DB size guard is enabled
-- `recovery_free_disk_mb` must be > 0 and > `min_free_disk_mb` when free-disk guard is enabled
-- `cleanup_interval_secs` must be >= 5
-- `cleanup_chunk_size` must be between 1 and 1,000,000
-- `err_floor_per_source_cap` must be > 0 when `err_floor_window_hours` is set
-- `CORTEX_API_TOKEN` is required for the server to start (`/api/*` is always mounted)
-- Bind host fields (`CORTEX_RECEIVER_HOST`, `CORTEX_HOST`) must not contain a colon (port is a separate setting)
-- `CORTEX_ALLOWED_HOSTS` values may include `host:port` to match reverse-proxy Host headers
-- `CORTEX_DOCKER_HOSTS` must contain at least one hostname when Docker ingest is enabled
-- Docker ingest host names must be unique
+Cortex checks these when it starts:
+
+- `CORTEX_POOL_SIZE` is at least 6.
+- `CORTEX_SQLITE_PAGE_CACHE_MB` is more than 0, and it and `CORTEX_SQLITE_MMAP_MB` aren't too large for SQLite.
+- `CORTEX_HEAVY_READ_CONCURRENCY` is more than 0.
+- `CORTEX_WAL_CHECKPOINT_MB` is more than 0. With either storage limit on, Cortex tidies the write-ahead log when it reaches this size. A long question can delay that, so it can get larger for a while. With both limits off, SQLite does it on its own.
+- `recovery_db_size_mb` is more than 0 and less than `max_db_size_mb`, when that limit is on.
+- `recovery_free_disk_mb` is more than `min_free_disk_mb`, when that limit is on.
+- `cleanup_interval_secs` is at least 5.
+- `cleanup_chunk_size` is from 1 to 1,000,000.
+- `err_floor_per_source_cap` is more than 0 when `err_floor_window_hours` is set.
+- `CORTEX_API_TOKEN` is set.
+- `CORTEX_RECEIVER_HOST` and `CORTEX_HOST` contain no colon, because the port has its own setting.
+- `CORTEX_ALLOWED_HOSTS` may contain a port, to match what a reverse proxy sends.
+- `CORTEX_DOCKER_HOSTS` has at least one name when the older Docker mode is on, and no name twice.
 
 ## Plugin deployment
 
-`cortex serve mcp` runs as a daemon (syslog listener + HTTP MCP server), so the plugin connects via HTTP -- not stdio.
+The Claude Code plugin connects to your running Cortex server over HTTP. When you install it, it asks for:
 
-When installed as a Claude Code plugin, users are prompted for:
-
-| Field | Sensitive | Description |
+| Field | Secret | What it is |
 | --- | --- | --- |
-| `server_url` | no | Base server URL (e.g. `https://cortex.example.com`) |
-| `api_token` | yes | Bearer token used by the plugin MCP client; enforced by the server unless `no_auth=true` |
-| `no_auth` | no | Explicit no-auth mode; non-loopback server binds also require `CORTEX_TRUSTED_GATEWAY_NO_AUTH=true` |
-| `is_server` | no | Whether this host owns the Docker Compose deployment |
+| `server_url` | no | The address of your server, such as `https://cortex.example.com` |
+| `api_token` | yes | The token the plugin signs in with. The server checks it unless `no_auth=true` |
+| `no_auth` | no | No sign-in. If other machines can reach the server, it also needs `CORTEX_TRUSTED_GATEWAY_NO_AUTH=true` |
+| `is_server` | no | Whether Cortex runs in Docker on this machine |
 
-These values are interpolated into `plugins/cortex/mcp.json` via `${user_config.*}` syntax. See [plugin/CONFIG.md](plugin/CONFIG.md) for details.
+They are filled in where `plugins/install-cortex/.mcp.json` says `${user_config.*}`. [plugin/CONFIG.md](plugin/CONFIG.md) has the other fields.
 
 ## .env.example conventions
 
-- Group variables by section with comment headers
-- Required variables first within each group
-- No actual secrets -- use descriptive placeholders
-- See `.env.example` at the repo root for the full template
+For people who change that file:
+
+- Keep settings that belong together in one part, with a comment above it.
+- In each part, put the ones you need first.
+- Never put a real secret in it. Use an example that explains itself.
+- The file is `.env.example` in the main folder.
