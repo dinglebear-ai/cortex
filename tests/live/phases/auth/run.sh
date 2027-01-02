@@ -146,7 +146,9 @@ auth_oauth_live_service() {
   lifecycle_verifier="$(jq -r '.lifecycle.code_verifier' "$token_file")"; lifecycle_redirect="$(jq -r '.lifecycle.redirect_uri' "$token_file")"
   live_register_secret "$lifecycle_code"; live_register_secret "$lifecycle_verifier"
   code="$(curl -sS --max-time 15 -o "$dir/oauth-register-success.body" -w '%{http_code}' -H 'Host: localhost:3100' -H 'Content-Type: application/json' --data-binary "{\"redirect_uris\":[\"$lifecycle_redirect\"]}" "http://127.0.0.1:$port/register")"
-  [[ "$code" == 200 ]]; registered_client="$(jq -er '.client_id' "$dir/oauth-register-success.body")"
+  # RFC 7591 section 3.2.1: a successful registration answers 201 Created.
+  [[ "$code" == 201 ]] || { live_die "OAuth client registration answered HTTP $code, expected 201"; return 1; }
+  registered_client="$(jq -er '.client_id' "$dir/oauth-register-success.body")"
   jq -n --argjson status "$code" --arg client_id "$registered_client" --arg redirect_uri "$lifecycle_redirect" '{status:$status,registered_client_id:$client_id,redirect_uri:$redirect_uri,registration_succeeded:true}' >"$dir/oauth-register-success.json"
   authorize_url="http://127.0.0.1:$port/authorize?response_type=code&client_id=$registered_client&redirect_uri=$(jq -rn --arg v "$lifecycle_redirect" '$v|@uri')&state=live-client-state&scope=cortex%3Aread&code_challenge=ZmFrZS1jaGFsbGVuZQ&code_challenge_method=S256"
   code="$(curl -sS --max-time 15 -D "$dir/oauth-authorize-success.headers" -o /dev/null -w '%{http_code}' "$authorize_url")"
