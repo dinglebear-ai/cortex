@@ -142,19 +142,42 @@ auth_oauth_live_service() {
   live_wait_until 180 oauth-token-file test -s "$token_file"
   for name in read admin empty expired wrong_issuer wrong_audience wrong_key unknown_kid alg_none; do token="$(jq -r --arg n "$name" '.[$n]' "$token_file")"; live_register_secret "$token"; printf -v "OAUTH_${name}" '%s' "$token"; done
   local lifecycle_client lifecycle_code lifecycle_verifier lifecycle_redirect registered_client authorize_url provider_requests_before
+  local lifecycle_uncredentialed_code lifecycle_provider_token
   lifecycle_client="$(jq -r '.lifecycle.client_id' "$token_file")"; lifecycle_code="$(jq -r '.lifecycle.authorization_code' "$token_file")"
   lifecycle_verifier="$(jq -r '.lifecycle.code_verifier' "$token_file")"; lifecycle_redirect="$(jq -r '.lifecycle.redirect_uri' "$token_file")"
+  lifecycle_uncredentialed_code="$(jq -er '.lifecycle.uncredentialed_code' "$token_file")"; lifecycle_provider_token="$(jq -er '.lifecycle.provider_refresh_token' "$token_file")"
   live_register_secret "$lifecycle_code"; live_register_secret "$lifecycle_verifier"
+  live_register_secret "$lifecycle_uncredentialed_code"; live_register_secret "$lifecycle_provider_token"
   code="$(curl -sS --max-time 15 -o "$dir/oauth-register-success.body" -w '%{http_code}' -H 'Host: localhost:3100' -H 'Content-Type: application/json' --data-binary "{\"redirect_uris\":[\"$lifecycle_redirect\"]}" "http://127.0.0.1:$port/register")"
-  [[ "$code" == 200 ]]; registered_client="$(jq -er '.client_id' "$dir/oauth-register-success.body")"
+  # RFC 7591 section 3.2.1: a successful registration answers 201 Created.
+  [[ "$code" == 201 ]] || { live_die "OAuth client registration answered HTTP $code, expected 201"; return 1; }
+  registered_client="$(jq -er '.client_id' "$dir/oauth-register-success.body")"
   jq -n --argjson status "$code" --arg client_id "$registered_client" --arg redirect_uri "$lifecycle_redirect" '{status:$status,registered_client_id:$client_id,redirect_uri:$redirect_uri,registration_succeeded:true}' >"$dir/oauth-register-success.json"
   authorize_url="http://127.0.0.1:$port/authorize?response_type=code&client_id=$registered_client&redirect_uri=$(jq -rn --arg v "$lifecycle_redirect" '$v|@uri')&state=live-client-state&scope=cortex%3Aread&code_challenge=ZmFrZS1jaGFsbGVuZQ&code_challenge_method=S256"
-  code="$(curl -sS --max-time 15 -D "$dir/oauth-authorize-success.headers" -o /dev/null -w '%{http_code}' "$authorize_url")"
-  [[ "$code" == 302 ]]; grep -qi '^location: https://accounts.google.com/' "$dir/oauth-authorize-success.headers"
-  jq -n --argjson status "$code" --arg client_id "$registered_client" '{status:$status,registered_client_id:$client_id,upstream_redirect:true,authorization_request_persisted:true}' >"$dir/oauth-authorize-success.json"
+  # A client that registered itself must not be sent on to the provider without
+  # the person's click: /authorize answers with a page that names where they will
+  # be sent, cannot be framed, and links to the provider.
+  code="$(curl -sS --max-time 15 -D "$dir/oauth-authorize-success.headers" -o "$dir/oauth-authorize-success.body" -w '%{http_code}' "$authorize_url")"
+  [[ "$code" == 200 ]] || { live_die "OAuth authorize answered HTTP $code, expected the consent page (200)"; return 1; }
+  if grep -qi '^location:' "$dir/oauth-authorize-success.headers"; then live_die "OAuth authorize redirected without asking the person"; return 1; fi
+  grep -qi "^content-security-policy:.*frame-ancestors 'none'" "$dir/oauth-authorize-success.headers"
+  local consent_host; consent_host="$(jq -rn --arg v "$lifecycle_redirect" '$v|capture("^https?://(?<host>[^:/]+)").host')"
+  grep -q 'data-state="consent"' "$dir/oauth-authorize-success.body"
+  grep -qF "redirect you to $consent_host." "$dir/oauth-authorize-success.body"
+  grep -q 'href="https://accounts.google.com/o/oauth2/' "$dir/oauth-authorize-success.body"
+  jq -n --argjson status "$code" --arg client_id "$registered_client" --arg host "$consent_host" '{status:$status,registered_client_id:$client_id,consent_page:true,consent_names_redirect_host:$host,automatic_redirect:false,provider_link:true}' >"$dir/oauth-authorize-success.json"
+  # A valid code is not enough: without a stored Google credential for the person
+  # the exchange is refused and no token comes back.
+  code="$(curl -sS --max-time 15 -o "$dir/oauth-token-uncredentialed.body" -w '%{http_code}' -H 'Host: localhost:3100' -H 'Content-Type: application/x-www-form-urlencoded' --data-urlencode grant_type=authorization_code --data-urlencode "code=$lifecycle_uncredentialed_code" --data-urlencode "client_id=$lifecycle_client" --data-urlencode "redirect_uri=$lifecycle_redirect" --data-urlencode "code_verifier=$lifecycle_verifier" "http://127.0.0.1:$port/token")"
+  [[ "$code" == 401 ]] || { live_die "OAuth code without a Google credential answered HTTP $code, expected 401"; return 1; }
+  jq -e '.error=="oauth_needs_reauth" and (has("access_token")|not) and (has("refresh_token")|not)' "$dir/oauth-token-uncredentialed.body" >/dev/null
+  jq -n --argjson status "$code" '{status:$status,disposition:"executed-refusal-semantic",missing_provider_credential_refused:true,token_issued:false}' >"$dir/oauth-token-uncredentialed.json"
+  rm -f "$dir/oauth-token-uncredentialed.body"
   code="$(curl -sS --max-time 15 -o "$dir/oauth-token-success.body" -w '%{http_code}' -H 'Host: localhost:3100' -H 'Content-Type: application/x-www-form-urlencoded' --data-urlencode grant_type=authorization_code --data-urlencode "code=$lifecycle_code" --data-urlencode "client_id=$lifecycle_client" --data-urlencode "redirect_uri=$lifecycle_redirect" --data-urlencode "code_verifier=$lifecycle_verifier" "http://127.0.0.1:$port/token")"
   [[ "$code" == 200 ]]; token="$(jq -er '.access_token' "$dir/oauth-token-success.body")"; live_register_secret "$token"
-  jq -e '.token_type=="Bearer" and .scope=="cortex:read" and (.access_token|length>20) and (.refresh_token==null)' "$dir/oauth-token-success.body" >/dev/null
+  # The refresh token is this server's own. Google's must never reach the client.
+  live_register_secret "$(jq -er '.refresh_token' "$dir/oauth-token-success.body")"
+  jq -e --arg provider "$lifecycle_provider_token" '.token_type=="Bearer" and .scope=="cortex:read" and (.access_token|length>20) and (.refresh_token|length>20) and ([..|strings|select(contains($provider))]|length==0)' "$dir/oauth-token-success.body" >/dev/null
   jq -n --argjson status "$code" --arg client_id "$lifecycle_client" '{status:$status,client_id:$client_id,authorization_code_redeemed:true,access_token_issued:true,scope:"cortex:read",provider_refresh_token_absent:true}' >"$dir/oauth-token-success.json"
   provider_requests_before="$(grep -c 'request.start' "$dir/oauth-service.stderr" || true)"
   code="$(curl -sS --max-time 15 -o "$dir/oauth-callback-provider-boundary.body" -w '%{http_code}' "http://127.0.0.1:$port/auth/google/callback?state=unknown-live-state&code=untrusted-code")"

@@ -88,22 +88,42 @@ async fn main() {
         })
         .await
         .unwrap();
+    // As after a real Google sign-in: the library only issues tokens to a person
+    // whose Google credential it holds. The second person has none.
+    let provider_refresh_token = format!("cortex-live-google-refresh-{now}");
     auth.store
-        .insert_auth_code(AuthorizationCodeRow {
-            code: authorization_code.clone(),
-            client_id: client_id.clone(),
-            subject: "live-user@example.invalid".to_string(),
-            redirect_uri: redirect_uri.clone(),
-            resource: canonical_resource_url(&auth),
-            scope: "cortex:read".to_string(),
-            code_challenge,
-            code_challenge_method: "S256".to_string(),
-            provider_refresh_token: None,
-            created_at: now,
-            expires_at: now + 300,
-        })
+        .upsert_google_provider_credential(
+            "live-user@example.invalid",
+            Some("live-user@example.invalid"),
+            &provider_refresh_token,
+        )
         .await
         .unwrap();
+    let uncredentialed_code = format!("cortex-live-uncredentialed-code-{now}");
+    for (code, subject) in [
+        (&authorization_code, "live-user@example.invalid"),
+        (
+            &uncredentialed_code,
+            "live-user-without-google@example.invalid",
+        ),
+    ] {
+        auth.store
+            .insert_auth_code(AuthorizationCodeRow {
+                code: code.clone(),
+                client_id: client_id.clone(),
+                subject: subject.to_string(),
+                redirect_uri: redirect_uri.clone(),
+                resource: canonical_resource_url(&auth),
+                scope: "cortex:read".to_string(),
+                code_challenge: code_challenge.clone(),
+                code_challenge_method: "S256".to_string(),
+                provider_refresh_token: None,
+                created_at: now,
+                expires_at: now + 300,
+            })
+            .await
+            .unwrap();
+    }
     let other_dir = data.join("foreign-key");
     fs::create_dir_all(&other_dir).unwrap();
     let (_, foreign) = testing::oauth_state_with_auth_state(&other_dir).await;
@@ -128,6 +148,8 @@ async fn main() {
         "lifecycle": {
             "client_id": client_id,
             "authorization_code": authorization_code,
+            "uncredentialed_code": uncredentialed_code,
+            "provider_refresh_token": provider_refresh_token,
             "code_verifier": code_verifier,
             "redirect_uri": redirect_uri,
             "scope": "cortex:read"

@@ -123,3 +123,25 @@ fn hosted_live_smoke_explicitly_opts_into_isolated_linux_topology() {
         );
     }
 }
+
+/// The `cc` crate (1.16 and later) runs the C compiler through a `kache`
+/// `RUSTC_WRAPPER`. kache refuses `cl.exe`, so a Windows build with both fails.
+#[test]
+fn windows_release_build_does_not_use_kache() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let workflow = std::fs::read_to_string(root.join(".github/workflows/release.yml")).unwrap();
+    let job = workflow
+        .split_once("\n  cortex-windows:\n")
+        .expect("release.yml builds Windows")
+        .1
+        .split_once("\n  live-candidate-image:\n")
+        .expect("the image job follows the Windows job")
+        .0;
+    assert!(job.contains("cargo build --release --locked --bin cortex"));
+    for setup in ["kache-action", "setup-rust-kache", "RUSTC_WRAPPER:"] {
+        assert!(
+            !job.contains(setup),
+            "the Windows build must not use {setup}"
+        );
+    }
+}
