@@ -241,7 +241,7 @@ Cortex accepts OpenTelemetry data as protobuf over HTTP. It doesn't support gRPC
 | `POST /v1/metrics` | Metrics, up to 5,000 points at a time | 8 MiB |
 | `POST /v1/traces` | Traces | 8 MiB |
 
-All 3 need `CORTEX_TOKEN`, the same token your AI app uses. On a server that setup made, it is in `~/.cortex/.env`. `CORTEX_API_TOKEN` and `CORTEX_API_ADMIN_TOKEN` don't work here. If the server only listens on its own machine, or a gateway you trust does the sign-in, no token is needed.
+All 3 need `CORTEX_TOKEN`, the same token your AI app uses. On a server that setup made, it is in `~/.cortex/.env`. `CORTEX_API_TOKEN` and `CORTEX_API_ADMIN_TOKEN` don't work here. Once the server has this token, it always checks it, also on its own machine. You can leave it out only if the server listens on its own machine and has neither a token nor OAuth, or if `CORTEX_NO_AUTH=true` turns the check off.
 
 Programs that send this data can't sign in through a browser. So if you use OAuth only and the server can be reached from other machines, Cortex won't start until you also set `CORTEX_TOKEN`.
 
@@ -424,7 +424,7 @@ Neither runs anything on its own when Claude Code starts (they have no hooks). A
 ### Health checks
 
 - `GET /health` says whether Cortex is running. It needs no sign-in, so containers and proxies can use it.
-- `GET /health/full` also says how well logs come in. It needs `CORTEX_TOKEN`; signing in with OAuth is not enough. If Cortex listens only on its own machine, or a gateway you trust does the sign-in, no token is needed.
+- `GET /health/full` also says how well logs come in. It needs `CORTEX_TOKEN`; signing in with OAuth is not enough. The cases where it is not checked are the same as for [OpenTelemetry](#opentelemetry).
 
 ## Messages when something goes wrong
 
