@@ -72,12 +72,7 @@ button, input { font: inherit; }
 }
 
 .brand-mark {
-  width: 28px;
-  height: 28px;
-  border-radius: 7px;
-  background:
-    linear-gradient(135deg, var(--aurora-accent-primary), var(--aurora-accent-violet));
-  box-shadow: var(--aurora-active-glow);
+  flex: none;
 }
 
 .nav nav { display: grid; gap: 6px; }

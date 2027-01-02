@@ -374,6 +374,7 @@ async fn rmcp_tools_list_exposes_one_action_tool() {
         .collect();
     assert_eq!(names, vec!["cortex"]);
     assert_eq!(tools[0]["inputSchema"]["required"], json!(["action"]));
+    assert_eq!(tools[0]["icons"], json!(super::icons::logo()));
     assert_eq!(
         tools[0]["_meta"]["ui"]["resourceUri"],
         super::QUERY_WIDGET_RESOURCE_URI

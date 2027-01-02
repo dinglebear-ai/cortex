@@ -162,6 +162,7 @@ if target == "windows":
 json.dump(manifest, sys.stdout, indent=2)
 sys.stdout.write("\n")
 PY
+install -m 644 assets/brand/icon-512.png "${STAGE_DIR}/icon.png"
 install -m 755 "${BINARY_PATH}" "${STAGE_DIR}/server/${BIN_NAME}"
 
 MCPB_TOOL_DIR="${WORK_DIR}/tools"
