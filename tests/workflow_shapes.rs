@@ -395,3 +395,47 @@ fn workflow_job_block<'a>(workflow: &'a str, job_name: &str) -> &'a str {
         .unwrap_or(rest.len());
     &rest[..end]
 }
+
+/// npm publishes through this repository's identity (trusted publishing). A
+/// stored npm token expires, and 3.19.1 then reached GitHub but not npm.
+#[test]
+fn npm_is_published_without_a_stored_token_and_before_the_registry() {
+    let release = include_str!("../.github/workflows/release.yml");
+    let registry = include_str!("../.github/workflows/mcp-registry.yml");
+    let npm = workflow_job_block(release, "npm");
+    let registry_job = workflow_job_block(release, "mcp-registry");
+
+    for stored_token in ["NPM_TOKEN", "NODE_AUTH_TOKEN", "npm whoami"] {
+        assert!(
+            !release.contains(stored_token),
+            "release.yml must not go back to a stored npm token ({stored_token})"
+        );
+    }
+    assert!(npm.contains("id-token: write"));
+    assert!(npm.contains("npm install -g npm@"));
+    assert!(
+        npm.contains("inputs.npm_tag && github.ref == 'refs/heads/main'"),
+        "publishing only the npm package must be limited to main"
+    );
+    for build in [
+        "cortex-linux",
+        "cortex-linux-arm64",
+        "cortex-macos-arm64",
+        "cortex-windows",
+        "live-candidate-image",
+    ] {
+        assert!(
+            workflow_job_block(release, build).contains("if: ${{ !inputs.npm_tag }}"),
+            "{build} must not run when only the npm package is published"
+        );
+    }
+
+    assert!(
+        registry_job.contains("needs: npm")
+            && registry_job.contains("uses: ./.github/workflows/mcp-registry.yml")
+    );
+    assert!(
+        !registry.contains("types: [published]"),
+        "the registry must wait for npm, which comes long after the release is created"
+    );
+}
