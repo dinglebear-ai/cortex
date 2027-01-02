@@ -8,7 +8,9 @@ name: release
 #
 # Manual workflow_dispatch defaults to a dry-run that builds everything but skips
 # artifact attachment. Pass publish=true only when intentionally publishing
-# from an already-tagged ref.
+# from an already-tagged ref. Pass npm_tag from main when a release has its
+# files but its npm package is missing: nothing is built, and the npm job
+# publishes that tag's package.
 #
 # NOTE: cortex uses target-dir = ".cache/cargo" in .cargo/config.toml so all
 # artifact paths use .cache/cargo/release/ instead of target/release/.
@@ -22,6 +24,11 @@ on:
         required: false
         default: false
         type: boolean
+      npm_tag:
+        description: "Only publish the npm package of this existing release (for example v3.19.1). Run it from main"
+        required: false
+        default: ""
+        type: string
 
 concurrency:
   group: release-${{ github.ref }}
@@ -37,6 +44,7 @@ env:
 jobs:
   cortex-linux:
     name: build cortex (linux)
+    if: ${{ !inputs.npm_tag }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
@@ -78,6 +86,7 @@ jobs:
 
   cortex-linux-arm64:
     name: build cortex (linux arm64)
+    if: ${{ !inputs.npm_tag }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 60
     permissions:
@@ -117,6 +126,7 @@ jobs:
 
   cortex-macos-arm64:
     name: build cortex (macOS arm64)
+    if: ${{ !inputs.npm_tag }}
     runs-on: macos-15
     timeout-minutes: 60
     permissions:
@@ -149,6 +159,7 @@ jobs:
 
   cortex-windows:
     name: build cortex (windows)
+    if: ${{ !inputs.npm_tag }}
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
@@ -191,6 +202,7 @@ jobs:
 
   live-candidate-image:
     name: build live candidate once
+    if: ${{ !inputs.npm_tag }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -418,34 +430,74 @@ jobs:
     needs: publish
     runs-on: ubuntu-24.04
     timeout-minutes: 60
-    if: startsWith(github.ref, 'refs/tags/v') && (github.event_name == 'push' || github.event.inputs.publish == 'true')
+    # After the release files, or alone for an existing release (npm_tag).
+    if: >-
+      ${{ !cancelled() && (needs.publish.result == 'success' ||
+      (needs.publish.result == 'skipped' && inputs.npm_tag && github.ref == 'refs/heads/main')) }}
     permissions:
       contents: read
       id-token: write
+    outputs:
+      tag: ${{ steps.npm-version.outputs.tag }}
     steps:
+      - name: Resolve release tag
+        id: tag
+        shell: bash
+        env:
+          TAG: ${{ inputs.npm_tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::release tag must look like v1.2.3"; exit 1; }
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ steps.tag.outputs.tag }}
+          persist-credentials: false
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
-          node-version: 22
+          node-version: 24
           registry-url: https://registry.npmjs.org
+          package-manager-cache: false
 
+      # npm trusts this repository's release.yml itself (trusted publishing), so
+      # no npm token exists that could expire. npm supports that from 11.5.1.
+      - name: Pin an npm release that publishes without a token
+        run: npm install -g npm@11.21.2
       - name: Validate npm publication identity
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: npm whoami >/dev/null
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ]]; then
+            echo "::error::this job needs 'id-token: write' to publish to npm"
+            exit 1
+          fi
 
       - name: Verify npm package version matches release tag
         id: npm-version
         shell: bash
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
         run: |
           set -euo pipefail
-          tag="${{ github.ref_name }}"
           version="$(node -p "require('./packages/cortex-rmcp/package.json').version")"
-          if [[ "$tag" != "v${version}" ]]; then
-            echo "::error::release tag ${tag} does not match packages/cortex-rmcp/package.json version ${version}"
+          if [[ "$TAG" != "v${version}" ]]; then
+            echo "::error::release tag ${TAG} does not match packages/cortex-rmcp/package.json version ${version}"
             exit 1
           fi
           echo "version=${version}" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+
+      # The package downloads the program from the GitHub release, and npm
+      # never takes the same version twice.
+      - name: Verify the release files exist
+        shell: bash
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          set -euo pipefail
+          for asset in cortex-linux-x86_64.tar.gz cortex-linux-aarch64.tar.gz cortex-macos-arm64 cortex-windows-x86_64.zip; do
+            curl -fsSL --retry 3 -o /dev/null "https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/${asset}.sha256"
+          done
 
       - name: Test npm launcher
         run: npm test --prefix packages/cortex-rmcp
@@ -467,8 +519,6 @@ jobs:
 
       - name: Publish npm package
         if: steps.published.outputs.exists == 'false'
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: npm publish --provenance --access public ./packages/cortex-rmcp
 
       - name: Smoke published npm launcher
@@ -491,3 +541,17 @@ jobs:
             fi
             sleep 10
           done
+
+  mcp-registry:
+    name: publish to the MCP Registry
+    # The registry only accepts a version that is already on npm.
+    needs: npm
+    if: ${{ !cancelled() && needs.npm.result == 'success' }}
+    permissions:
+      contents: read
+    uses: ./.github/workflows/mcp-registry.yml
+    with:
+      ref: ${{ needs.npm.outputs.tag }}
+      expected-version: ${{ needs.npm.outputs.tag }}
+    secrets:
+      MCP_PRIVATE_KEY: ${{ secrets.MCP_PRIVATE_KEY }}
