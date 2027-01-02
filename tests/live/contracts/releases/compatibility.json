@@ -3,10 +3,10 @@
   "candidate": "3.19.0",
   "supported": {
     "n_minus_1": {
-      "version": "3.18.0",
+      "version": "3.18.1",
       "platform": "linux-amd64",
-      "origin": "ghcr.io/dinglebear-ai/cortex:v3.18.0",
-      "image": "ghcr.io/dinglebear-ai/cortex@sha256:7e0634ad0278ed32796a55df8defed1e10a0c1ab5d76aea13dd352e9cd6b44bb"
+      "origin": "ghcr.io/dinglebear-ai/cortex:v3.18.1",
+      "image": "ghcr.io/dinglebear-ai/cortex@sha256:6aa20c7da84443740ae49403b4ee513a415f15e7bd71073594189e2cd3d350b7"
     },
     "oldest_scheduled": {
       "version": "3.13.0",
