@@ -40,7 +40,7 @@ cortex/
 └── LICENSING.md                # licensing policy and commercial option
 ```
 
-Generated `.cache/cargo/`, browser build output, runtime data, logs, and ignored local credentials are not repository source. `git status --short` and `.gitignore` determine what will actually be committed; do not force-add generated/runtime files.
+Generated `.cache/cargo/`, browser build output, runtime data, logs, and ignored local passwords and keys are not repository source. `git status --short` and `.gitignore` determine what will actually be committed; do not force-add generated/runtime files.
 
 ## Source organization
 

@@ -4,11 +4,11 @@ created: "2026-07-30"
 updated: 2026-09-30
 ---
 
-# MCP Tools Reference -- cortex
+# MCP tools reference
 
-## Design Philosophy
+## Design philosophy
 
-cortex exposes one MCP tool named `cortex`. The required
+cortex offers one MCP tool named `cortex`. The required
 `action` argument selects the operation:
 
 | Action | Purpose |
@@ -57,11 +57,11 @@ cortex exposes one MCP tool named `cortex`. The required
 | `unack_error` | Revoke an acknowledgement so a signature reappears in reports |
 | `file_tails` | Manage Cortex-owned file-tail ingest sources |
 | `notifications_recent` | List recent notification firings |
-| `notifications_test` | Send a test notification via Apprise |
+| `notifications_test` | Send a test notification through Apprise |
 | `llm_invocations` | Recent LLM invocation audit records (concurrency/rate-limit/circuit-breaker denials included) |
-| `similar_incidents` | FTS5 cluster search — find historical incidents similar to a query |
+| `similar_incidents` | FTS5 cluster search: find historical incidents similar to a query |
 | `recurring_error_comparison` | Compare recurring error signatures with redacted deterministic evidence bundles |
-| `incident_context` | Full context bundle for a known time window — logs + AI sessions |
+| `incident_context` | Full context bundle for a known time window: logs + AI sessions |
 | `graph` | Resolve graph entities, neighborhoods, evidence-backed explanations, and evidence proof rows |
 | `artifact_evidence` | Query bounded source-attributed artifact ecosystem evidence |
 | `artifact_evidence_record` | Append one bounded source-attributed artifact ecosystem evidence event (admin) |
@@ -241,7 +241,7 @@ Optional arguments: `project`, `tool`, `from`, `to`, `limit` (default 20, max 10
 
 Expands the top abuse incidents into deterministic evidence bundles. Each bundle includes transcript context before and after the incident, the abuse anchor entries, and nearby non-AI syslog/Docker logs in the correlation window.
 
-Each bundle also carries a `findings` object — **deterministic, rule-based**
+Each bundle also carries a `findings` object: **deterministic, rule-based**
 failure hypotheses derived locally from the evidence (never an external LLM
 analysis). It contains `likely_failure_modes` (each with a stable `category`,
 conservative `confidence`, and citing `evidence_ids`), `contributing_factors`,
@@ -369,7 +369,7 @@ the surrounding transcript for five deterministic negative-signal anchors:
 `user_correction_after_skill`, `tool_failure_after_skill`,
 `scope_or_source_confusion`, `ignored_skill_or_policy_instruction`, and
 `overlong_loop_after_skill` (which requires both high tool-call volume AND a
-co-occurring negative signal — long-but-successful work never triggers it
+co-occurring negative signal, long-but-successful work never triggers it
 alone). Each incident carries a stable `incident_id` (`skill-inc-{hash}`), a
 `priority_score`/`priority_label`, and `signal_counts`/`signals_present`.
 
@@ -388,13 +388,13 @@ Deep-dive investigation of skill-usage incidents. When filtered by `skill` or
 all matching incidents, returns the top-priority one(s) in `evidence`
 (count controlled by `limit`, default 1), and summarizes the rest into
 `other_matching_incidents`. A single zero-signal match is still returned
-(never an error) but flagged via `no_incident_low_severity_summary`. Each
+(never an error) but flagged through `no_incident_low_severity_summary`. Each
 evidence bundle includes the underlying skill events, the transcript rows
 that triggered anchor signals, transcript context before/after, and nearby
-non-AI logs split into tool-failure/user-correction/error subsets — every
+non-AI logs split into tool-failure/user-correction/error subsets: every
 collection carries an explicit truncation flag.
 
-Each bundle also carries a `findings` object — **deterministic, rule-based**
+Each bundle also carries a `findings` object: **deterministic, rule-based**
 failure hypotheses derived locally from the evidence (never an external LLM
 analysis), following the same pattern as `abuse_investigate`'s `findings`.
 Categories include `skill_scope_mismatch`, `missing_prerequisite_check`,
@@ -413,8 +413,8 @@ Optional arguments: `incident_id`, `skill`, `plugin`, `tool`, `project`,
 
 ## cortex mcp_events
 
-List extracted AI MCP tool-call events (`ai_mcp_events` rows) — the raw,
-unaggregated tool-call/tool-result stream classified via the
+List extracted AI MCP tool-call events (`ai_mcp_events` rows): the raw,
+unaggregated tool-call/tool-result stream classified through the
 `mcp__<server>__<tool>` naming convention (general tool calls have
 `mcp_server = null`).
 
@@ -449,14 +449,14 @@ Deep-dive investigation of MCP-usage incidents. When filtered by
 resolves **server/tool-first**: looks up all matching incidents, returns the
 top-priority one(s) in `evidence` (count controlled by `limit`, default 1),
 and summarizes the rest into `other_matching_incidents`. A single
-zero-signal match is still returned (never an error) but flagged via
+zero-signal match is still returned (never an error) but flagged through
 `no_incident_low_severity_summary`. Each evidence bundle includes the
 underlying MCP events, the transcript rows that triggered anchor signals,
 transcript context before/after, and nearby non-AI logs split into
-tool-failure/user-correction/error subsets — every collection carries an
+tool-failure/user-correction/error subsets: every collection carries an
 explicit truncation flag.
 
-Each bundle also carries a `findings` object — **deterministic, rule-based**
+Each bundle also carries a `findings` object: **deterministic, rule-based**
 failure hypotheses derived locally from the evidence (never an external LLM
 analysis), following the same pattern as `skill_investigate`'s `findings`.
 Categories include `wrong_mcp_tool_selected`, `mcp_server_unavailable`,
@@ -474,10 +474,10 @@ max 120), `correlation_window_minutes` (default 5, max 120).
 
 ## cortex hook_events
 
-Lists `ai_hook_events` rows — Claude runtime hook-execution attachments
+Lists `ai_hook_events` rows: Claude runtime hook-execution attachments
 (`evidence_kind = runtime_transcript`) and Claude/Codex config-inventory /
 trusted-hash-state rows (`evidence_kind = config_inventory` /
-`trusted_hash_state`). A configured/trusted hook is NOT proof it executed; the
+`trusted_hash_state`). A configured/trusted hook is NOT proof it run; the
 `evidence_kind` and `status` (`configured` for config rows) columns make the
 provenance explicit.
 
@@ -491,7 +491,7 @@ Groups `ai_hook_events` rows into incident candidates by `(hook_event,
 hook_name, hook_source, tool, project, session_id, hostname, window_bucket)`,
 deriving six deterministic anchors: `hook_failed`, `hook_timed_out`,
 `hook_output_parse_error`, `hook_invoked_too_often`,
-`user_correction_after_hook`, and (via same-session config-vs-runtime
+`user_correction_after_hook`, and (through same-session config-vs-runtime
 comparison) `hook_not_invoked`. Each incident carries `has_runtime_evidence`
 so callers can tell runtime-proven incidents from config/trust-only ones.
 
@@ -519,7 +519,7 @@ Return markdown documentation for all actions.
 
 Required argument: `action = "help"`
 
-## Error Responses
+## Error responses
 
 Action validation and execution errors use MCP tool results with
 `isError: true`. Validation errors include the same JSON object in the text
@@ -550,7 +550,7 @@ execution and use standard codes, including:
 - `-32601`: Unknown method
 - `-32001`: Unauthorized, missing, or invalid bearer token
 
-## Transcript Visibility Policy
+## Transcript visibility policy
 
 AI transcript rows imported through `cortex sessions index` or `cortex sessions add` are stored in the main `logs` table. They are therefore visible through raw log actions such as `search`, `tail`, `context`, and `get`. Scanner imports scrub known credential/token patterns before storage and FTS indexing, but local `ai_transcript_path` values remain visible. Treat MCP log-read access as access to scrubbed transcript content plus local path metadata.
 
@@ -562,7 +562,7 @@ trace/span ids, Docker rows record host/container/image/compose/action details,
 and transcript rows record source kind, path, line number, record key, and scrub
 status. This metadata is for debugging and correlation, not authorization.
 
-## See Also
+## See also
 
 - [../CLI.md](../CLI.md) -- direct CLI commands backed by the same service methods
 - [SCHEMA.md](SCHEMA.md) -- JSON Schema definitions for tool inputs

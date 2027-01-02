@@ -11,7 +11,7 @@ License: MIT
 Description: Plugin configuration and user-facing settings for Claude Code plugin deployment.
 -->
 
-# Plugin Settings -- cortex
+# Plugin settings
 
 Plugin configuration and user-facing settings for Claude Code plugin deployment.
 

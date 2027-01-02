@@ -1,10 +1,10 @@
 ---
-title: "Deploy Runbook — cortex"
+title: "Deploy Runbook: cortex"
 created: 2026-03-30
 updated: 2026-10-01
 ---
 
-# Deploy Runbook — cortex
+# Deploy runbook: cortex
 
 ## Managed deployment and updates
 
@@ -48,7 +48,7 @@ badge, or successful `/health` request alone does not prove that work.
 
 These commands operate on the managed Compose deployment. They do not replace
 native/manual database administration or restore an arbitrary remote server.
-Windows operators run managed Compose recovery on the Linux server or WSL;
+Windows admins run managed Compose recovery on the Linux server or WSL;
 native Windows agent support is independent of this server-backup limitation.
 
 ```sh
@@ -67,7 +67,7 @@ does not provide off-host replication. Managed snapshots retain the newest 16
 verified bundles by default. Set `CORTEX_BACKUP_RETAIN_COUNT` (minimum 1) in the
 scheduler/service environment to tune this. A `PROTECTED` file inside a bundle
 pins it against pruning; restore automatically protects its selected bundle.
-Protected bundles can exceed the retention count and need deliberate operator
+Protected bundles can exceed the retention count and need deliberate admin
 review. Pruning runs only after a new verified snapshot; a failed replacement
 never removes the last good recovery point. Failed current bundles are removed,
 and abandoned incomplete bundles older than one day are cleaned after success.
@@ -109,7 +109,7 @@ Do not restart a partially restored or integrity-failing database.
 The following procedures retain direct control for source-built or otherwise
 unmanaged installations. They are alternatives to the managed lifecycle above.
 
-## Rolling Update
+## Rolling update
 
 ```bash
 # 1. Pull latest code
@@ -134,7 +134,7 @@ curl -sf http://localhost:3100/health
 cortex compose logs --tail 20
 ```
 
-## Automatic Local Deploy
+## Automatic local deploy
 
 A source-built development deployment uses the local Compose stack
 (`docker-compose.yml`, image `cortex-cortex`). GitHub publishes GHCR images, but
@@ -158,12 +158,12 @@ the `cortex` service, waits for `/health`, and verifies the in-container
 ## Manual rollback
 
 Always restore the compatible database snapshot when an upgrade changed the schema.
-An image-only rollback is sufficient only when schema compatibility is established.
+An image-only rollback is enough only when schema compatibility is established.
 Which runtime rollback path applies depends on the Compose file in use:
 
-- **`docker-compose.yml` (default)** builds the image from source — rolling
+- **`docker-compose.yml` (default)** builds the image from source: rolling
   back means checking out the previous commit/tag and rebuilding.
-- **`docker-compose.prod.yml`** pulls tagged images from ghcr.io — rolling
+- **`docker-compose.prod.yml`** pulls tagged images from ghcr.io: rolling
   back means pinning `CORTEX_VERSION` to the previous tag.
 
 ```bash
@@ -178,14 +178,13 @@ docker compose build
 cortex compose up
 ```
 
-## Health Check
+## Health check
 
 The container includes a built-in healthcheck
 (`curl -sf http://localhost:3100/health || exit 1`). Docker will mark the
 container unhealthy after 3 consecutive failures (30s interval, 5s timeout).
 Note that `/health` returns 503 when a started syslog listener has died, so
-an unhealthy container can mean ingest is down even though HTTP is up —
-check `/health/full` (`syslog_udp_listener_state` /
+an unhealthy container can mean ingest is down even though HTTP is up: check `/health/full` (`syslog_udp_listener_state` /
 `syslog_tcp_listener_state`) to distinguish.
 
 ```bash
@@ -193,7 +192,7 @@ check `/health/full` (`syslog_udp_listener_state` /
 docker inspect --format='{{.State.Health.Status}}' cortex
 ```
 
-## Pre-deploy Checklist
+## Pre-deploy checklist
 
 - [ ] `cargo test` passes locally
 - [ ] `cargo clippy` has no warnings
@@ -201,7 +200,7 @@ docker inspect --format='{{.State.Health.Status}}' cortex
 - [ ] Database backup taken (see backup section below)
 - [ ] For populated databases, review [Heavy SQLite Migration Upgrade](#heavy-sqlite-migration-upgrade) before restarting
 
-## Database Backup Before Deploy
+## Database backup before deploy
 
 The image includes `sqlite3`; prefer the built-in `cortex db
 backup` command (WAL-safe, no downtime):
@@ -219,7 +218,7 @@ cortex db backup --output /path/to/backup.db
 the host and also captures `auth.db` / `auth-jwt.pem` / `auth-token.key` / `integration-credential.key` when present. For
 scheduled backups, see "Automated backups (systemd timer)" below.
 
-## Heavy SQLite Migration Upgrade
+## Heavy SQLite migration upgrade
 
 Most schema migrations run automatically at startup and are safe for normal rolling updates. Some migrations are intentionally heavier, such as creating an index on a populated `logs` table. Those can hold SQLite's write lock for several minutes before `/health` responds or syslog listeners start, so treat them as a planned ingest maintenance window on large databases.
 
@@ -244,7 +243,7 @@ curl -sf http://localhost:3100/health
 mcporter call --config config/mcporter.json cortex.cortex action=stats
 ```
 
-Expected operator signals:
+What you should see:
 
 - Startup logs include `Migration N: starting ...` before a heavyweight operation.
 - Completion logs include the migration name and elapsed time.
@@ -256,7 +255,7 @@ Expected operator signals:
 
 Rollback while a migration is running is a restore operation, not a partial schema edit. Stop the new process, restore the WAL-safe backup to `/data/cortex.db`, then start the previous image or binary.
 
-## Docker Ingest Integration Check
+## Docker ingest integration check
 
 The default `scripts/smoke-test.sh` covers live UDP and TCP ingest plus MCP actions. Current Docker log coverage is split: host-local cortex agent parity is covered by agent deployment tests, and the legacy central pull path is covered by a mocked Docker HTTP fixture. Run an explicit fixture-backed integration check only when changing the legacy pull path:
 
@@ -269,7 +268,7 @@ The default `scripts/smoke-test.sh` covers live UDP and TCP ingest plus MCP acti
 
 ## Restore
 
-Restoring a backup is a stop-the-world operation — never copy a backup over a
+Restoring a backup is a stop-the-world operation: never copy a backup over a
 live WAL-mode database.
 
 ```bash
@@ -315,14 +314,14 @@ mcporter call --config config/mcporter.json cortex.cortex action=ingest_rate
 #    ingest_rate should show fresh writes within a minute once senders reconnect
 ```
 
-If `cortex db integrity` reports errors, do not start the service — pick an
+If `cortex db integrity` reports errors, do not start the service: pick an
 older backup.
 
 ## Automated backups (systemd timer)
 
 The repo ships ready-made user units in `config/systemd/`:
 `cortex-backup.service` and `cortex-backup.timer` (daily, with a randomized
-delay so fleet hosts don't all fire at once). They invoke `scripts/backup.sh`
+delay so fleet hosts don't all fire at once). They call `scripts/backup.sh`
 with a configurable `BACKUP_DIR`.
 
 ```bash
@@ -340,7 +339,7 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now cortex-backup.timer
 ```
 
-Keep backups on a different disk or host than the live database — a full-disk
+Keep backups on a different disk or host than the live database: a full-disk
 or dead-drive event otherwise takes the backups with it. A simple pattern is
 an rsync step after the timer fires (e.g. `rsync -a ~/.cortex/backups/
 backup-host:/backups/cortex/`), or

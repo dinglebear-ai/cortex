@@ -1,6 +1,6 @@
 # Contributing to Cortex
 
-Start with [AGENTS.md](AGENTS.md) for repository-wide instructions and [docs/README.md](docs/README.md) for operator and architecture references. `CLAUDE.md` and `GEMINI.md` resolve to that same instruction file.
+Start with [AGENTS.md](AGENTS.md) for repository-wide instructions and [docs/README.md](docs/README.md) for the guides and the architecture. `CLAUDE.md` and `GEMINI.md` resolve to that same instruction file.
 
 ## Prepare a checkout
 
@@ -13,7 +13,7 @@ just --list
 lefthook install
 ```
 
-The Cargo workspace contains the `cortex` library/binary and `xtask`; build output is `.cache/cargo`. See [Rust setup](docs/RUST.md) for toolchain, linker, and test-runner requirements. Do not copy production credentials or databases into test fixtures.
+The Cargo workspace contains the `cortex` library/binary and `xtask`; build output is `.cache/cargo`. See [Rust setup](docs/RUST.md) for toolchain, linker, and test-runner requirements. Do not copy production passwords or keys or databases into test fixtures.
 
 ## Validate a change
 

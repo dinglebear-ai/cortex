@@ -4,7 +4,7 @@ created: 2026-04-04
 updated: 2026-09-27
 ---
 
-# Release Audit Checklist -- cortex
+# Release audit checklist
 
 Supplemental pre-release audit checklist. `docs/RELEASE.md` is the source of
 truth for hermetic and live release gates.
@@ -32,13 +32,13 @@ truth for hermetic and live release gates.
 
 ## Security
 
-- [ ] No credentials in code, docs, or git history
+- [ ] No passwords or keys in code, docs, or git history
 - [ ] `.gitignore` includes `.env`, `*.secret`, credentials files
 - [ ] `.dockerignore` includes `.env`, `.git/`, `*.secret`
 
 - [ ] `/health` endpoint is unauthenticated; `/mcp` requires bearer auth when `CORTEX_TOKEN` is set
 - [ ] Container runs as non-root (UID 1000)
-- [ ] No baked credentials in the Docker image; non-secret defaults match config
+- [ ] No passwords or keys in the Docker image; non-secret defaults match config
 - [ ] MCP, REST, admin REST, OAuth, and machine-ingest policies match current auth tests
 
 ## Build and test

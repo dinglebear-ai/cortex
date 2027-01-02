@@ -35,7 +35,7 @@ cortex compose status --json
 cortex update --dry-run
 ```
 
-`cortex setup repair`, non-dry-run deployment/update, and Compose lifecycle operations mutate the installation. Confirm the target and obtain explicit operational authorization first. Preserve existing credentials; a documentation audit is not authorization to restart the server.
+`cortex setup repair`, non-dry-run deployment/update, and Compose lifecycle operations mutate the installation. Confirm the target and obtain explicit operational authorization first. Preserve existing passwords and keys; a documentation audit is not authorization to restart the server.
 
 For deployment-specific options and host layouts, use [SETUP.md](../SETUP.md), [deploy/README.md](../../deploy/README.md), and the command's help. Run the relevant preflight/dry-run before a remote deployment. Client-agent credential preservation and first-time bootstrap are separate from server publication.
 

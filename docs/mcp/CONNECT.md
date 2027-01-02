@@ -4,29 +4,13 @@ created: "2026-07-30"
 updated: "2026-07-30"
 ---
 
-# Connect to MCP -- cortex
+# Connect an AI app
 
-How to connect to the cortex server from every supported client.
+`cortex setup` connects Claude Code, Codex and Gemini CLI for you. This page shows how to do it by hand.
 
-## Via plugin (simplest)
+Replace `http://localhost:3100` with the address of your server, and `your-cortex-token` with its `CORTEX_TOKEN`. On a server that setup made, the token is in `~/.cortex/.env`. Leave the `Authorization` part out if the server has no token.
 
-```bash
-# Claude Code
-/plugin marketplace add jmagar/claude-homelab
-/plugin install cortex @jmagar-claude-homelab
-```
-
-The plugin manifest handles transport and tool registration. Configure the MCP URL and optional API token when prompted.
-
-cortex uses RMCP Streamable HTTP in stateless JSON-response mode for daemon deployments. Local stdio clients can launch `cortex mcp` when they can read the SQLite database directly.
-
-## Claude Code CLI
-
-```bash
-claude mcp add --transport http cortex http://localhost:3100/mcp
-```
-
-With bearer auth:
+## Claude Code
 
 ```bash
 claude mcp add --transport http \
@@ -34,55 +18,54 @@ claude mcp add --transport http \
   cortex http://localhost:3100/mcp
 ```
 
-### Scopes
+`--scope` says where the connection is saved:
 
-| Flag | Scope | Config file |
+| Scope | Works in | File |
 | --- | --- | --- |
-| `--scope project` | Current project only | `.claude/settings.local.json` |
-| `--scope user` | All projects (local) | `~/.claude/settings.json` |
-| (none) | Defaults to project | `.claude/settings.local.json` |
+| `local` (the default) | This project, only for you | `~/.claude.json` |
+| `project` | This project, for everyone who uses it | `.mcp.json` in the project |
+| `user` | All your projects | `~/.claude.json` |
 
-## Codex CLI
+Don't save a token in the `project` scope: that file is usually shared.
 
-`.codex/mcp.json` (project) or `~/.codex/mcp.json` (global):
+The `install-cortex` plugin in [`plugins/`](../../plugins/install-cortex) makes the same connection and asks for the address and the token.
 
-```json
-{
-  "mcpServers": {
-    "cortex": {
-      "type": "http",
-      "url": "http://localhost:3100/mcp",
-      "headers": {
-        "Authorization": "Bearer your-token-here"
-      }
-    }
-  }
-}
+## Codex
+
+Add this to `~/.codex/config.toml`:
+
+```toml
+[mcp_servers.cortex]
+url = "http://localhost:3100/mcp"
+
+[mcp_servers.cortex.http_headers]
+Authorization = "Bearer your-cortex-token"
 ```
 
 ## Gemini CLI
 
-`gemini-extension.json` (project root) or `~/.gemini/gemini-extension.json` (global):
+Add this to `~/.gemini/settings.json`:
 
 ```json
 {
   "mcpServers": {
     "cortex": {
-      "type": "http",
-      "url": "http://localhost:3100/mcp",
+      "httpUrl": "http://localhost:3100/mcp",
       "headers": {
-        "Authorization": "Bearer your-token-here"
+        "Authorization": "Bearer your-cortex-token"
       }
     }
   }
 }
 ```
 
-## Direct stdio clients
+## Other apps
 
-Use `cortex mcp` for local query-only access. It exposes the same query-oriented
-`cortex` tool actions as HTTP, but it does not receive syslog, start `/mcp`,
-run cleanup jobs, or require `CORTEX_TOKEN`.
+Most apps take an address and headers, much like Gemini CLI above. The key for the address is often `url`. Look in the app's own help for the file and the names.
+
+## Without a server
+
+If the database is on the same machine as the app, the app can start Cortex itself:
 
 ```json
 {
@@ -99,11 +82,11 @@ run cleanup jobs, or require `CORTEX_TOKEN`.
 }
 ```
 
-The daemon must still be running somewhere to ingest logs into that database.
+This has the same `cortex` tool as the server and needs no token. It only answers questions. It collects no logs and does no clean-up, so a Cortex server must still run somewhere to fill that database.
 
-## MCPB bundle
+## Package for apps that install bundles
 
-Build an MCP Bundle from the existing stdio server:
+An MCP Bundle is one file that an app can install. Build it from a checkout of this repository:
 
 ```bash
 just build-mcpb
@@ -120,7 +103,7 @@ still verifies the executable format, x86-64 architecture, and compiled Cortex
 version before packaging.
 
 The packaging CLI is installed from the exact version and integrity hashes in
-`tools/mcpb/package-lock.json`; the script never executes a mutable `latest`
+`tools/mcpb/package-lock.json`; the script never runs a mutable `latest`
 package.
 
 The generated `dist/cortex-<version>-<target>.mcpb` bundles the release
@@ -132,79 +115,66 @@ server/cortex mcp
 server/cortex.exe mcp
 ```
 
-The bundle is query-only. It reads `cortex.db` from the configured data
+The bundle only answers questions. It reads `cortex.db` from the configured data
 directory and does not start the syslog listener, HTTP MCP server, REST API,
 Docker Compose, or deployment flows.
 
-## stdio bridge to HTTP
+## Apps that can only start a program
 
-Use an HTTP bridge when the DB path is not local to the MCP client, or when the server is remote/Docker-only:
+Some apps can't connect to an address. If Cortex runs on another machine or in Docker, `mcp-remote` passes the calls on:
 
 ```json
 {
   "mcpServers": {
     "cortex": {
       "command": "npx",
-      "args": ["-y", "mcp-remote", "http://localhost:3100/mcp", "--transport", "http-only"]
+      "args": [
+        "-y", "mcp-remote", "http://localhost:3100/mcp",
+        "--transport", "http-only",
+        "--header", "Authorization: Bearer your-cortex-token"
+      ]
     }
   }
 }
 ```
 
-## Manual configuration reference
+`mcp-remote` refuses plain `http` to another machine unless you add `--allow-http`. Do that only on a network you trust.
 
-All clients use the same `mcpServers` JSON structure. The only difference is the file path.
+## Behind a reverse proxy
 
-### Config file locations
+Use the public address instead, for example `https://cortex.example.com/mcp`. Cortex also has to know that name: see [the allowed names](TRANSPORT.md#reverse-proxy-hostorigin-validation).
 
-| Client | Scope | File |
-| --- | --- | --- |
-| Claude Code | Project | `.claude/settings.local.json` |
-| Claude Code | User | `~/.claude/settings.json` |
-| Codex CLI | Project | `.codex/mcp.json` |
-| Codex CLI | User | `~/.codex/mcp.json` |
-| Gemini CLI | Project | `gemini-extension.json` |
-| Gemini CLI | Global | `~/.gemini/gemini-extension.json` |
+## Check the connection
 
-## Via SWAG reverse proxy
-
-When cortex is behind SWAG, the MCP endpoint becomes:
-
-```
-https://cortex.example.invalid/mcp
-```
-
-Configure clients to use this URL instead of `localhost:3100`.
-
-## Verifying connection
+The first command needs no token. Leave the `Authorization` line out of the others if the server has none.
 
 ```bash
-# Health check (unauthenticated)
+# Is Cortex running? It should answer {"status":"ok"}
 curl -s http://localhost:3100/health
-# Expected: {"status":"ok"}
 
-# List available tools
+# Which tools does it have?
 curl -s -X POST http://localhost:3100/mcp \
+  -H "Authorization: Bearer $CORTEX_TOKEN" \
   -H "Content-Type: application/json" \
   -H "Accept: application/json, text/event-stream" \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}'
 
-# Test a tool call
+# Ask it something
 curl -s -X POST http://localhost:3100/mcp \
+  -H "Authorization: Bearer $CORTEX_TOKEN" \
   -H "Content-Type: application/json" \
   -H "Accept: application/json, text/event-stream" \
   -d '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"cortex","arguments":{"action":"stats"}}}'
 ```
 
-If connection fails, check:
+If it doesn't work, check that:
 
-1. Server is running (`just up` or `just dev`)
-2. Port 3100 is not blocked by firewall
-3. Bearer token matches between client config and server `.env`
-4. Docker port mapping is correct: `docker port cortex`
+1. Cortex is running: `cortex compose status`.
+2. No firewall blocks port 3100, and Docker passes it on: `docker port cortex`.
+3. The token in the app is the same as `CORTEX_TOKEN` on the server.
 
 ## See also
 
-- [AUTH.md](AUTH.md) -- bearer token setup
-- [ENV.md](ENV.md) -- environment variables
-- [TRANSPORT.md](TRANSPORT.md) -- transport details
+- [Sign-in and tokens](AUTH.md)
+- [Settings](ENV.md)
+- [How the connection works](TRANSPORT.md)

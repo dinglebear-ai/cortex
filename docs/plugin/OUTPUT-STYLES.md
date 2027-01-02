@@ -4,7 +4,7 @@ created: "2026-07-30"
 updated: "2026-07-30"
 ---
 
-# Output Style Definitions -- cortex
+# Output style definitions
 
 cortex does not define custom output styles. Tool responses are returned as JSON text content blocks, which MCP clients render according to their own formatting preferences.
 

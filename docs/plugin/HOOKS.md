@@ -11,13 +11,13 @@ License: MIT
 Description: Plugin setup lifecycle for the cortex plugin (no automatic Claude Code hooks).
 -->
 
-# Plugin Setup -- cortex
+# Plugin setup
 
 The cortex plugin ships **no Claude Code lifecycle hooks**. There is no
 `plugins/cortex/hooks/hooks.json`, and `plugins/install-cortex/.claude-plugin/plugin.json` declares no
 `hooks` key. Nothing runs automatically on `SessionStart` or `ConfigChange`.
 
-Setup is explicit and operator-driven: run `cortex setup` yourself after you
+Setup is explicit and admin-driven: run `cortex setup` yourself after you
 install, upgrade, or reconfigure the plugin.
 
 ## File location

@@ -4,13 +4,13 @@ created: "2026-07-30"
 updated: 2026-09-27
 ---
 
-# Transport Methods Reference -- cortex
+# Transport methods reference
 
 ## Overview
 
 cortex supports two first-party MCP transports:
 
-- `cortex serve mcp`: receives syslog over UDP/TCP and exposes RMCP Streamable HTTP.
+- `cortex serve mcp`: receives syslog over UDP/TCP and offers RMCP Streamable HTTP.
 - `cortex mcp`: query-only child process mode for local stdio MCP clients.
 
 The same `cortex` binary also includes direct non-MCP CLI commands such as
@@ -21,18 +21,18 @@ the MCP tool, but they are terminal commands, not MCP transports.
 
 | Transport | Auth | Use Case | Default |
 | --- | --- | --- | --- |
-| RMCP Streamable HTTP, stateless JSON response via `cortex serve mcp` | Bearer token (optional) | Docker, remote servers, reverse proxy | yes |
-| Direct stdio via `cortex mcp` | Local process access | Local MCP clients with direct DB access | no |
+| RMCP Streamable HTTP, stateless JSON response through `cortex serve mcp` | Token or OAuth; optional only on the same machine | Docker, remote servers, reverse proxy | yes |
+| Direct stdio through `cortex mcp` | Local process access | Local MCP clients with direct DB access | no |
 | Stateful Streamable HTTP sessions/SSE | n/a | Deferred; not enabled in this release | no |
 
 ## HTTP transport
 
-The MCP server listens on port 3100 (configurable via `CORTEX_PORT`).
+The MCP server listens on port 3100 (configurable through `CORTEX_PORT`).
 
 ```bash
 CORTEX_HOST=0.0.0.0
 CORTEX_PORT=3100
-CORTEX_TOKEN=your-token-here   # optional
+CORTEX_TOKEN=your-token-here   # needed when other machines can reach the port
 ```
 
 ### Endpoints
@@ -43,59 +43,9 @@ CORTEX_TOKEN=your-token-here   # optional
 | `/mcp` | GET, DELETE | yes (when token set) | `405 Method Not Allowed` after auth succeeds, or when auth is disabled; missing/invalid bearer token returns `401` first |
 | `/health` | GET | no | Health check (unauthenticated) |
 
-### Claude Code configuration
+### App settings
 
-`.claude/settings.local.json`:
-
-```json
-{
-  "mcpServers": {
-    "cortex": {
-      "type": "http",
-      "url": "http://localhost:3100/mcp",
-      "headers": {
-        "Authorization": "Bearer your-token-here"
-      }
-    }
-  }
-}
-```
-
-### Codex CLI configuration
-
-`.codex/mcp.json`:
-
-```json
-{
-  "mcpServers": {
-    "cortex": {
-      "type": "http",
-      "url": "http://localhost:3100/mcp",
-      "headers": {
-        "Authorization": "Bearer your-token-here"
-      }
-    }
-  }
-}
-```
-
-### Gemini CLI configuration
-
-`gemini-extension.json`:
-
-```json
-{
-  "mcpServers": {
-    "cortex": {
-      "type": "http",
-      "url": "http://localhost:3100/mcp",
-      "headers": {
-        "Authorization": "Bearer your-token-here"
-      }
-    }
-  }
-}
-```
+See [Connect an AI app](CONNECT.md) for Claude Code, Codex, Gemini CLI and others.
 
 ## Stateless mode
 
@@ -123,7 +73,7 @@ CORTEX_ALLOWED_ORIGINS=https://cortex.example.com
 
 `cortex mcp` is a local query-only MCP server over stdin/stdout:
 
-- It exposes the same one `cortex` tool and action registry as HTTP.
+- It offers the same one `cortex` tool and action registry as HTTP.
 - It loads `RuntimeCore::load_query_only()`.
 - It does not start UDP/TCP syslog listeners.
 - It does not start the HTTP server.
@@ -172,18 +122,7 @@ installed CLI always opens a local database. See [../CLI.md](../CLI.md).
 
 ## HTTP-to-stdio bridge mode
 
-Use `mcp-remote` instead of direct stdio when the database path is not local to the MCP host, when cortex is only available through Docker/reverse proxy, or when you want to preserve HTTP bearer auth:
-
-```json
-{
-  "mcpServers": {
-    "cortex": {
-      "command": "npx",
-      "args": ["-y", "mcp-remote", "http://localhost:3100/mcp", "--transport", "http-only"]
-    }
-  }
-}
-```
+Use `mcp-remote` instead of direct stdio when the database path is not local to the MCP host, when cortex is only available through Docker/reverse proxy, or when you want to preserve HTTP bearer auth. [Connect an AI app](CONNECT.md#apps-that-can-only-start-a-program) has the settings.
 
 ## Port assignment
 

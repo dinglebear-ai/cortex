@@ -4,7 +4,7 @@ created: "2026-07-30"
 updated: "2026-07-30"
 ---
 
-# Headless Agent Prompt Evaluation
+# Headless agent prompt evaluation
 
 cortex already ingests Claude, Codex, and Gemini sessions, so prompt
 evaluation should prefer live agent runs over a synthetic-only harness.
@@ -31,7 +31,7 @@ The script deliberately has two preflight layers:
 
 - MCP server preflight always calls `prompts/get`, `resources/read`,
   `tools/list`, and `cortex action=help` over JSON-RPC. This proves the live
-  server exposes prompts, the prompt output schema resource, the `cortex` tool,
+  server offers prompts, the prompt output schema resource, the `cortex` tool,
   and action cost metadata. `mcporter` is still useful for tools, but current
   installed mcporter does not expose first-class MCP resource reads, so resource
   checks stay as raw JSON-RPC.
@@ -63,7 +63,7 @@ the observed Codex environment, the headless run saw `lab`, `codex_apps`,
 `context7`, and `winhost-windows-mcp`, but not `cortex`; the script now stops at
 that point instead of spending a large token budget exploring local fallbacks.
 
-## Claude Code Headless Surface
+## Claude Code headless surface
 
 Live `claude --help` plus Axon-backed docs identify `claude -p` /
 `claude --print` as the non-interactive mode.
@@ -91,7 +91,7 @@ Important headless flags:
   `--plugin-url`, `--model`, `--effort`, `--max-budget-usd`: control runtime
   policy, plugins, model, and budget.
 
-## Codex Headless Surface
+## Codex headless surface
 
 Live `codex --help` and `codex exec --help` identify `codex exec` as the
 non-interactive headless mode.
@@ -117,7 +117,7 @@ Important headless flags:
 - `codex review`: non-interactive code review mode, with `--uncommitted`,
   `--base`, `--commit`, and `--title`.
 
-## Why This Beats a Pure Fixture Harness
+## Why this beats a pure fixture harness
 
 Synthetic fixtures are still useful for CI shape checks, but they cannot prove
 that agents use the live MCP surface efficiently. Headless Claude/Codex runs can

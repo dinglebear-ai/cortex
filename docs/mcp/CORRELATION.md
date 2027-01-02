@@ -4,7 +4,7 @@ created: "2026-07-30"
 updated: "2026-07-30"
 ---
 
-# Correlation Reference -- cortex
+# Correlation reference
 
 cortex has several correlation-style actions. They all work against the
 same SQLite `logs` table, but they use different anchors and inclusion rules.
@@ -53,7 +53,7 @@ window and pass filters, they can appear in the results.
 2. The top-ranked session's `first_seen` becomes `reference_time`.
 3. The response includes that session as `matched_session`.
 4. If no AI session matches `query`, the action errors rather than silently
-   falling back to an empty window — the caller must supply `reference_time`
+   falling back to an empty window: the caller must supply `reference_time`
    explicitly.
 
 `query` still separately filters the correlated log rows themselves (as it
@@ -190,7 +190,7 @@ Bounds:
 The request shape accepts `query`, but the current DB implementation ignores it.
 Do not rely on `query` for `incident_context` until the v2 FTS5 integration lands.
 
-## `filter` Correlation Aliases
+## `filter` correlation aliases
 
 `filter` supports structured correlation aliases without FTS5:
 
@@ -219,7 +219,7 @@ AI/session refiners:
 `source_kind=syslog-udp`, `source_kind=syslog-tcp`, and `source_kind=otlp` are
 rejected in v1 because transport protocol is not indexed separately.
 
-## Trust Boundaries
+## Trust boundaries
 
 - `hostname` is useful for grouping but may be claimed by the sender.
 - `source_ip` is the persisted source identifier. Network syslog rows use the
@@ -229,7 +229,7 @@ rejected in v1 because transport protocol is not indexed separately.
   authorization boundary.
 - `metadata_json` helps correlation and debugging but is not trusted identity.
 
-## Related Docs
+## Related docs
 
 - [SCHEMA.md](SCHEMA.md) -- MCP argument schema reference
 - [TOOLS.md](TOOLS.md) -- action reference

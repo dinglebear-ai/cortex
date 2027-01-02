@@ -4,13 +4,13 @@ created: 2026-06-07
 updated: 2026-09-27
 ---
 
-# Release Checklist
+# Release checklist
 
 Use this checklist before merging release-bound work. CI covers hermetic gates;
-live fleet gates require a running cortex deployment and explicit operator
+live fleet gates require a running cortex deployment and explicit admin
 intent.
 
-## Hermetic Gates
+## Hermetic gates
 
 Run from the repo root:
 
@@ -41,13 +41,12 @@ the nested harness lockfiles `tests/live/surface-exporter/Cargo.lock` and
 (version fields, `cortex:vX.Y.Z` image tag, and npm package reference),
 `packages/cortex-rmcp/package.json` (`version` + `binaryVersion`),
 `mcpb/manifest.json`, `docker-compose.prod.yml` (`${CORTEX_VERSION:-X.Y.Z}`),
-and `CHANGELOG.md`. Plugin manifests are intentionally unversioned —
-`check-version-sync` rejects a top-level `version` key in
+and `CHANGELOG.md`. Plugin manifests are intentionally unversioned: `check-version-sync` rejects a top-level `version` key in
 `plugins/install-cortex/.claude-plugin/plugin.json`. Release-please manages normal release PRs; its
 fixup runs `cargo xtask sync-version`. `cargo xtask bump-version` is a manual
 escape hatch, not a feature-branch requirement.
 
-## Live Gates
+## Live gates
 
 Run the release-blocking isolated profiles against run-owned services:
 
@@ -85,9 +84,9 @@ cortex ingest inventory refresh --json
 Then push rsyslog drop-ins per [forwarder-dropins.md](contracts/forwarder-dropins.md)
 only when the target `fleet_hosts` list is correct and reachable.
 
-## Commit Policy
+## Commit policy
 
 Normal feature branches do not hand-bump versions. Follow [AGENTS.md](../AGENTS.md)
 and [RELEASING.md](../RELEASING.md): use Conventional Commits and let release-please
 prepare the version/changelog PR after green main CI. A release changelog should
-describe operator-visible behavior, not just the file list.
+describe what changes for the people who use Cortex, not just the file list.

@@ -10,6 +10,6 @@ This is a workflow reference, not an agent-specific memory database. Repository 
 
 When Beads is available in the workspace, use `bd prime` for the current task workflow, `bd memories` to retrieve prior project knowledge, and `bd remember` to persist a verified insight. Keep issue status in Beads rather than markdown task lists. The live workspace instructions take precedence over old copied command examples.
 
-Promote durable implementation contracts into the appropriate maintained document with source/test references. Keep host-specific credentials, deployment addresses, and local runtime paths out of public documentation. Confirm live ownership through diagnostics rather than a historical infrastructure cheatsheet.
+Promote durable implementation contracts into the appropriate maintained document with source/test references. Keep host-specific passwords and keys, deployment addresses, and local runtime paths out of public documentation. Confirm live ownership through diagnostics rather than a historical infrastructure cheatsheet.
 
 Historical session notes under `docs/sessions/` explain what was true at their stated date. They are not current setup, version, security, or deployment authority. See [DOCUMENTATION.md](DOCUMENTATION.md).

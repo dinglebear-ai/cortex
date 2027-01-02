@@ -4,7 +4,7 @@ created: 2026-05-24
 updated: 2026-07-30
 ---
 
-# Log Filter Surface Contract
+# Log filter surface contract
 
 Status: v1 contract, implemented by `cortex filter`, `GET /api/filter`, and MCP `action=filter`.
 
@@ -12,7 +12,7 @@ Status: v1 contract, implemented by `cortex filter`, `GET /api/filter`, and MCP 
 
 `filter` returns log rows by structured fields only. It is not full-text search and never accepts a `query` field. Use `search` when the message body needs SQLite FTS5 syntax.
 
-## Shared Fields
+## Shared fields
 
 - `hostname`
 - `source_ip`
@@ -27,7 +27,7 @@ Status: v1 contract, implemented by `cortex filter`, `GET /api/filter`, and MCP 
 
 These fields match `search` without `query` and use the same timestamp parsing, severity validation, ordering, and limit behavior.
 
-## Correlation Aliases
+## Correlation aliases
 
 - `source_kind=docker-stream`: filters `source_ip` by the `docker://` prefix.
 - `source_kind=docker-event`: filters `source_ip` by the `docker-event://` prefix.
@@ -58,7 +58,7 @@ AI/session refiners:
 - `source_kind=syslog-udp`, `source_kind=syslog-tcp`, and `source_kind=otlp` are rejected in v1 because transport protocol is not indexed separately.
 - Unknown fields are rejected by REST and MCP.
 
-## Cost Model
+## Cost model
 
 Cheap:
 
@@ -74,6 +74,6 @@ Unsupported in v1:
 - broad JSON metadata scans.
 - transport-specific syslog/OTLP source-kind filtering without an indexed column.
 
-## Trust Boundary
+## Trust boundary
 
 `source_ip` is the persisted source identifier. For network syslog it is the sender address; for internal importers it is a synthetic scheme such as `docker://...`, `agent-command://...`, or `shell-history://...`. Hostnames and app names are useful correlation keys, but they are not equivalent to network-verified identity.

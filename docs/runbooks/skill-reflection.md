@@ -58,7 +58,7 @@ previewed with `sessions skills backfill --dry-run` before writing.
 
 Codex capture recognizes both legacy name-only skill tags and current native
 skill blocks containing `<name>` and a `SKILL.md` `<path>`. The current header
-is sufficient even when the forwarding message budget truncates the skill
+is enough even when the forwarding message budget truncates the skill
 body. Catalog entries and bare file-path mentions are not invocation evidence.
 Command-based reads are recorded separately as `codex_skill_read`, using a
 native completed `CommandExecution` with exit code zero, nonempty output, and
@@ -86,7 +86,7 @@ renames or loss of supplemental title metadata. Titles are display metadata,
 not immutable receipt evidence; a replay still rejects changed transcript
 content. The updated agent captures future completed reads normally.
 
-After exporting those environment variables from the operator's protected
+After exporting those environment variables from the admin's protected
 agent environment (never paste the token into command-line arguments), run:
 
 ```sh
@@ -111,7 +111,7 @@ grandfathered or automatically deleted by the insert-only backfill command.
 
 Before relying on reflection counts from an early deployment, back up the
 database and inspect a bounded batch of old projections using the query below.
-This example uses SQLite's CLI against the operator-selected database. The
+This example uses SQLite's CLI against the admin-selected database. The
 first transaction is a preview and rolls back. To retire the inspected batch,
 repeat it with the final `ROLLBACK` replaced by the displayed `DELETE` and
 `COMMIT`. Do not delete source logs or receipts; source-host recovery needs
