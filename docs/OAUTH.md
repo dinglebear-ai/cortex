@@ -1,135 +1,87 @@
 ---
-title: "OAuth Authentication"
+title: "Sign in with Google"
 created: 2026-05-08
-updated: 2026-09-27
+updated: 2027-01-02
 ---
 
-# OAuth Authentication
+# Sign in with Google
 
-cortex supports Google OAuth 2.0 for MCP clients. Both bearer and OAuth modes leave `/health` unauthenticated and honour the same scope-based tool dispatch.
+Instead of one fixed token for everyone, Cortex can let people sign in with their Google account when they connect an AI app. This uses OAuth 2.0, the standard behind "Sign in with Google" buttons.
 
----
+`/health` needs no sign-in either way, and both ways follow the same read and admin permissions.
 
-## Architecture
+## Set it up at Google
 
-```
-                         ┌────────────────────────────────────┐
-Client (browser/Claude)  │  cortex HTTP :3100             │
-                         │                                    │
-  GET /authorize      ──▶  OAuth router (lab-auth)            │
-  POST /token         ──▶  EdDSA JWT issuance (lab-auth)      │
-                         │                                    │
-  POST /mcp           ──▶  AuthLayer (lab-auth middleware)    │
-    Bearer JWT        ──▶    EdDSA verify → AuthContext       │
-    Bearer static     ──▶    constant-time compare            │
-                         │                                    │
-                         │  RMCP tool dispatch                │
-                         │    scope check (cortex:read)       │
-                         │    → CortexService / SQLite        │
-                         └────────────────────────────────────┘
+1. Open the [Google Cloud Console](https://console.cloud.google.com) and go to **APIs & Services**, then **Credentials**.
+2. Choose **Create Credentials**, **OAuth client ID**, **Web application**.
+3. Add this authorized redirect URI: `https://YOUR_PUBLIC_URL/auth/google/callback`.
+4. Copy the **Client ID** and the **Client Secret**.
 
-OAuth discovery endpoints (mounted when AUTH_MODE=oauth):
-  GET /.well-known/oauth-authorization-server
-  GET /.well-known/oauth-protected-resource
-  GET /jwks
-  GET /authorize
-  GET /auth/google/callback
-  POST /token
+## Set it up in Cortex
 
-Intentionally not mounted:
-  POST /register   (dynamic client registration — disabled)
-```
+### With environment variables
 
-### Auth flow (authorization_code grant)
-
-1. Client sends unauthenticated request to `/mcp` → receives `401 WWW-Authenticate: Bearer resource_metadata="…"`.
-2. Client fetches `/.well-known/oauth-protected-resource` to discover the authorization server.
-3. Client fetches `/.well-known/oauth-authorization-server` for the full metadata document.
-4. Client constructs an `/authorize` URL (PKCE S256, `scope=cortex:read`), opens in browser.
-5. User authenticates with Google; Google redirects to `/auth/google/callback`.
-6. Server validates the Google email against `admin_email` plus any lab-auth `allowed_users` rows, issues an EdDSA access token (1h TTL) and a refresh token (8h TTL).
-7. Client uses `POST /token?grant_type=refresh_token` to obtain new access tokens without re-prompting.
-
----
-
-## Google Console setup
-
-1. Go to [Google Cloud Console](https://console.cloud.google.com) → **APIs & Services** → **Credentials**.
-2. Click **Create Credentials** → **OAuth client ID** → **Web application**.
-3. Add an authorized redirect URI: `https://YOUR_PUBLIC_URL/auth/google/callback`.
-4. Copy the **Client ID** and **Client Secret**.
-
----
-
-## Configuration
-
-### Environment variables
-
-| Variable | Required | Description |
+| Variable | Needed | What it is |
 |----------|----------|-------------|
-| `CORTEX_AUTH_MODE` | yes | Set to `oauth` to activate |
-| `CORTEX_PUBLIC_URL` | yes | Base URL (e.g. `https://cortex.example.com`). Sets issuer + audience. |
-| `CORTEX_GOOGLE_CLIENT_ID` | yes | From Google Console |
-| `CORTEX_GOOGLE_CLIENT_SECRET` | yes | From Google Console |
-| `CORTEX_AUTH_ADMIN_EMAIL` | yes | Bootstrap allowed Google account |
-| `CORTEX_AUTH_ALLOWED_REDIRECT_URIS` | no | Comma-separated non-loopback OAuth client callbacks, such as a Codex callback URL |
-| `CORTEX_AUTH_DISABLE_STATIC_TOKEN_WITH_OAUTH` | no | Defaults to `true`; managed setup requires an explicit false value (`false`, `0`, `no`, `n`, or `off`, case-insensitive) to retain static MCP bearer access alongside OAuth. Ingest credentials remain a separate policy |
+| `CORTEX_AUTH_MODE` | yes | Set it to `oauth` |
+| `CORTEX_PUBLIC_URL` | yes | The public address, such as `https://cortex.example.com` |
+| `CORTEX_GOOGLE_CLIENT_ID` | yes | From Google |
+| `CORTEX_GOOGLE_CLIENT_SECRET` | yes | From Google |
+| `CORTEX_AUTH_ADMIN_EMAIL` | yes | The Google account that may sign in |
+| `CORTEX_AUTH_ALLOWED_REDIRECT_URIS` | no | Addresses an AI app may send people back to after signing in, with commas between them. Needed when that isn't the same machine, for example for Codex |
+| `CORTEX_AUTH_DISABLE_STATIC_TOKEN_WITH_OAUTH` | no | `true` unless you change it. Set it to `false` (or `0`, `no`, `n`, `off`) to let `CORTEX_TOKEN` keep working for AI apps next to OAuth. Sending data has its own rules |
 
-### config.toml `[mcp.auth]` fields
+### With config.toml
 
-These are **not** env vars — they go in `config.toml`:
+You can set the same things, and a few more, in `config.toml`:
 
 ```toml
 [mcp.auth]
 mode = "oauth"
 public_url = "https://cortex.example.com"
-google_client_id = "..."         # overridden by CORTEX_GOOGLE_CLIENT_ID
-google_client_secret = "..."     # overridden by CORTEX_GOOGLE_CLIENT_SECRET
+google_client_id = "..."         # CORTEX_GOOGLE_CLIENT_ID wins over this
+google_client_secret = "..."     # CORTEX_GOOGLE_CLIENT_SECRET wins over this
 
-# Bootstrap config-backed OAuth email
+# The Google account that may sign in
 admin_email = "you@example.com"
 
-# Reserved for future config-backed multi-user enforcement. Do not set in OAuth
-# mode today: startup rejects non-empty allowed_emails until cortex passes
-# or enforces that list.
+# Leave this empty. Cortex doesn't use it yet, and won't start with OAuth
+# if there is anything in it.
 allowed_emails = []
 
-# File paths (relative to the syslog DB directory)
+# Files, next to the database
 sqlite_path = "auth.db"
 key_path = "auth-jwt.pem"
 
-# Token TTLs
-access_token_ttl_secs = 3600    # 1h (default)
-refresh_token_ttl_secs = 28800  # 8h (default; lab-auth default is 30d)
+# How long a sign-in lasts
+access_token_ttl_secs = 3600    # 1 hour (default)
+refresh_token_ttl_secs = 28800  # 8 hours (default)
 
-# Set false to keep static CORTEX_TOKEN as break-glass when OAuth is active
+# Set to false to keep CORTEX_TOKEN working as a way in for emergencies
 disable_static_token_with_oauth = true   # default: true
 ```
 
----
+## Good to know
 
-## Gotchas
+- **A sign-in lasts 8 hours.** An app gets a token for 1 hour and renews it on its own until the 8 hours are over. Change that with `[mcp.auth].refresh_token_ttl_secs`.
+- **`admin_email` is required.** Cortex doesn't start with OAuth when it is empty. People in the `allowed_users` table of the sign-in database may sign in too.
+- **AI apps can introduce themselves.** With OAuth on, Cortex accepts dynamic client registration at `POST /register`, so you don't have to enter each app by hand. An app still can't get in until an allowed person signs in.
+- **`CORTEX_TOKEN` no longer works for AI apps** once OAuth is on. To keep it as a way in for emergencies, set `CORTEX_AUTH_DISABLE_STATIC_TOKEN_WITH_OAUTH=false`, or `disable_static_token_with_oauth = false` in `config.toml`.
+- **You still need `CORTEX_TOKEN` for OpenTelemetry** (`/v1/logs`, `/v1/metrics` and `/v1/traces`) when other machines can reach Cortex, because those programs can't sign in through a browser. Without it, Cortex doesn't start, unless a gateway in front does the sign-in and you said so. A request can hold 4 MiB of logs, or 8 MiB of metrics or traces.
+- **Run it on Linux or another Unix.** Cortex checks that nobody else can read the key files. It can't check that on Windows yet, so there it refuses to start with OAuth.
+- **Local stdio needs no sign-in.** `cortex mcp` reads the database directly and ignores these settings.
+- **After an update from an old version.** The first start with OAuth puts the old RSA key aside and makes an Ed25519 one. Apps have to renew their sign-in, or people sign in again.
+- **Back up `auth-token.key` together with `auth.db`.** It protects the stored sign-ins. Without it, they are of no use.
+- **Who owns the files.** In Docker, `auth.db`, `auth-token.key` and `auth-jwt.pem` belong to the container's user. A backup script outside the container may need `sudo`.
+- **Renewing gives a new token.** Each time an app renews its sign-in it gets a new refresh token, and the old one stops working shortly after.
 
-- **Refresh token TTL is 8h**, not lab-auth's default of 30d. This suits the read-only homelab profile. Adjust via `[mcp.auth].refresh_token_ttl_secs`.
-- **`admin_email` is required**. It is the only config-backed OAuth email gate cortex passes into lab-auth today. lab-auth also honors rows in its `allowed_users` table. Startup rejects OAuth configs with a blank `admin_email`, and also rejects non-empty config-level `allowed_emails` until cortex can pass or enforce that list.
-- **`disable_static_token_with_oauth` defaults to `true` for `/mcp`**. OAuth-mode `/mcp` rejects `CORTEX_TOKEN` by default. Set `CORTEX_AUTH_DISABLE_STATIC_TOKEN_WITH_OAUTH=false` or `disable_static_token_with_oauth = false` in config.toml for break-glass bearer access.
-- **Non-loopback OAuth deployments still need `CORTEX_TOKEN` for OTLP HTTP/protobuf `/v1/logs`, `/v1/metrics`, and `/v1/traces` unless OTLP exposure is loopback-only or service auth is explicitly disabled behind an upstream auth layer.** OTLP ingest does not accept OAuth JWTs today. Logs allow 4 MiB request bodies; metrics and traces allow 8 MiB.
-- **OAuth file-permission checks are Unix-oriented and fail closed on non-Unix platforms.** Run OAuth mode on Linux/Unix until cortex grows audited non-Unix ACL validation.
-- **Stdio mode always uses LoopbackDev**. `cargo run -- mcp` ignores the auth config entirely — no credentials are needed or enforced.
-- **Upgrades**. The first OAuth start archives the old RSA key and generates an Ed25519 key. Clients with outstanding RSA access tokens must refresh or sign in again. Back up the new `auth-token.key` with the authentication database. It protects stored OAuth credentials and refresh responses.
-- **Docker bind-mount ownership**. `auth.db`, `auth-token.key` and `auth-jwt.pem` are written by the container UID. Host-side backup scripts may need `sudo` or a sidecar copy step.
-- **`/register` is never mounted**. cortex supports authorization-code OAuth routes but disables dynamic client registration.
-- **RFC 9700 refresh-token rotation** is not yet implemented. The same refresh token is returned on each `POST /token?grant_type=refresh_token` call. This is tracked as known debt in CHANGELOG.md.
+## Questions
 
----
+**How do I take away someone's access?**
 
-## Operator FAQ
+If it is the `admin_email` account, put the account that stays in its place and restart. The removed account can't sign in again, unless it is also in the `allowed_users` table.
 
-**How do I revoke a user's access?**
-
-For the configured `admin_email`, replace `admin_email` with the remaining authorized account and restart. Future authorization attempts by the removed account will fail at the callback unless the email is still present in lab-auth's `allowed_users` table.
-
-Also remove any DB allowlist row and existing refresh/browser-session rows. `refresh_tokens` is keyed by Google subject, not email, so derive the subject from `browser_sessions` first:
+Then remove it from that table and end its open sign-ins. `refresh_tokens` doesn't hold email addresses, so look up the account's `subject` in `browser_sessions` first. Run this in `auth.db`:
 
 ```sql
 BEGIN;
@@ -142,37 +94,56 @@ DELETE FROM browser_sessions WHERE lower(email) = lower('user@example.com');
 COMMIT;
 ```
 
-**How do I rotate the JWT signing key?**
+**How do I replace the signing key?**
+
+Remove the key file and restart. Cortex makes a new one:
 
 ```bash
-# Stop the server, replace the key file, restart
-docker compose down
-rm /data/auth-jwt.pem   # or the path from key_path in config.toml
-docker compose up -d    # server generates a new key on first boot
+docker compose exec cortex rm /data/auth-jwt.pem   # or your key_path
+docker compose restart cortex
 ```
 
-All existing access tokens become invalid immediately (they reference the old `kid`). Users must re-authenticate. Refresh tokens in the DB are also invalidated because new tokens issued with the new key will not verify against old JWTs held by clients.
+Every access token stops working at once. Apps renew their sign-in, or people sign in again.
 
-**How do I add a new allowed user without restarting?**
+**How do I let someone else in?**
 
-Not through cortex config in V1. Config-level OAuth user changes are restart-only, and non-empty `[mcp.auth].allowed_emails` is rejected at startup because cortex does not pass or enforce that config list yet. lab-auth-managed `allowed_users` rows are still part of the enforced OAuth allowlist.
+Not through Cortex's settings yet. `[mcp.auth].allowed_emails` has to stay empty. The `allowed_users` table in the sign-in database does count.
 
-**How do I check which emails are currently allowed?**
+**Who can sign in right now?**
 
-Inspect the configured `[mcp.auth].admin_email` value in `config.toml` or the `CORTEX_AUTH_ADMIN_EMAIL` environment variable, then inspect lab-auth's DB allowlist:
+The `admin_email` in `config.toml` or `CORTEX_AUTH_ADMIN_EMAIL`, and everyone in this list:
 
 ```sql
 SELECT email, created_at FROM allowed_users ORDER BY created_at;
 ```
 
----
+## How it works inside
 
-## Runtime model
+For people who build on it. The sign-in code is `lab-auth`, which Cortex shares with Labby.
 
-The auth middleware (`lab_auth::AuthLayer`) runs on every `/mcp` request:
+1. An app calls `/mcp` without a token and gets `401` with `WWW-Authenticate: Bearer resource_metadata="..."`.
+2. It reads `/.well-known/oauth-protected-resource`, and from there `/.well-known/oauth-authorization-server`.
+3. If Cortex doesn't know the app yet, it registers at `POST /register`.
+4. It opens `/authorize` in a browser, with PKCE S256 and `scope=cortex:read`.
+5. The person signs in at Google, which sends them back to `/auth/google/callback`.
+6. Cortex compares the Google email with `admin_email` and the `allowed_users` table. Then it gives out an access token (1 hour) and a refresh token (8 hours).
+7. The app renews with `POST /token?grant_type=refresh_token`, without asking the person again.
 
-- **Static token**: constant-time string compare — O(1), no DB access.
-- **JWT**: stateless EdDSA signature verification with Ed25519.
-- **JWKS fetch**: bounded 5s timeout; result cached in `AuthState`; no per-request fetch.
+These addresses exist when `CORTEX_AUTH_MODE=oauth`:
 
-The tokio runtime is shared between the auth middleware, RMCP handler, syslog ingest, and DB writer. Auth does not write to any DB in the hot path.
+```text
+GET  /.well-known/oauth-authorization-server
+GET  /.well-known/oauth-protected-resource
+GET  /jwks
+POST /register
+GET  /authorize
+GET  /auth/google/callback
+POST /token
+```
+
+Every request to `/mcp` passes the same check:
+
+- **Fixed token**: compared in constant time, without the database.
+- **Access token**: its EdDSA (Ed25519) signature is checked, without the database.
+
+After that, Cortex checks the permission (`cortex:read` or `cortex:admin`) and runs the action.

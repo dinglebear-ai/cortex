@@ -1,3 +1,5 @@
 # Cortex plugin
 
-Investigation and observability guidance for an existing Cortex service. This plugin ships `using-cortex` and `cortex-snippets`; the eleven specialized workflows are bundled as Labby Code Mode snippet sources. This plugin does not register an MCP connection. Install the separate `install-cortex` plugin for the guided installation skill and Cortex HTTP MCP connection.
+Skills that help your AI app look into problems with a Cortex server you already have. It has 2 skills, `using-cortex` and `cortex-snippets`, and 11 ready-made ways to look into something, which also work as snippets in Labby's Code Mode.
+
+This plugin doesn't connect your app to Cortex. For that, and for help with installing, use the `install-cortex` plugin.
