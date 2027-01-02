@@ -1,3 +1,7 @@
 # install-cortex
 
-This plugin contains the guided `install-cortex` skill and the Cortex HTTP MCP client connection in `.mcp.json`. It guides server, client-only, or host-agent setup through the canonical installer and `cortex setup start`, then verifies authenticated access. Collection capabilities require explicit selection; unavailable prerequisites remain visible. Advanced settings use `--set` and `--secret-file`, and `setup effective --json` reports redacted configuration provenance. The separate `cortex` plugin contains investigation and observability skills. No automatic lifecycle hooks are shipped.
+This plugin helps you install Cortex and connects your AI app to it. It has the `install-cortex` skill, and the connection to your Cortex server in `.mcp.json`.
+
+The skill walks you through setting up a server, a machine that only asks questions, or a machine that sends its logs. It uses the normal installer and `cortex setup start`, and then checks that you can sign in. Nothing is collected unless you choose it, and you see what is missing. For more settings there are `--set` and `--secret-file`, and `cortex setup effective --json` shows the settings in use with secrets hidden.
+
+For skills that look into problems, use the `cortex` plugin. Neither plugin runs anything on its own when your AI app starts.
