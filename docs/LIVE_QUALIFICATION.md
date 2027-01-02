@@ -6,7 +6,7 @@ updated: 2026-09-01
 
 # Live qualification suite
 
-`tests/live/run-profile.sh` is the stable operator and CI entry point. It builds
+`tests/live/run-profile.sh` is the stable entry point for people and for CI. It builds
 one candidate image, builds the deterministic oracle, resolves the proxy image,
 and delegates to the fail-closed runner. A required profile exits nonzero when
 Docker or another prerequisite is absent; missing infrastructure is never a
@@ -56,7 +56,7 @@ Every workflow has an independent `always()` janitor before artifact upload.
 The janitor reconciles only exact identities under the current lease/provider;
 it never deletes by a broad name or label query. A normal cancellation runs the
 job's `always()` reconciliation. A hard runner eviction can make its local lease
-directory unavailable and therefore requires operator cleanup on the same
+directory unavailable and therefore requires manual cleanup on the same
 provider using retained runner diagnostics; it is not claimed as automatically
 recoverable by a later GitHub-hosted runner.
 

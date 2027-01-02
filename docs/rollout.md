@@ -1,15 +1,15 @@
 ---
-title: "cortex v0.26 rollout — HTTP CLI cutover"
+title: "cortex v0.26 rollout: HTTP CLI cutover"
 created: 2026-05-18
 updated: 2026-07-30
 ---
 
-# cortex v0.26 rollout — HTTP CLI cutover
+# cortex v0.26 rollout: HTTP CLI cutover
 
 > **v0.26 BREAKING**: `CORTEX_API_ENABLED` was removed. The REST API at
 > `/api/*` is now always-on and the container fails to start without a
 > `CORTEX_API_TOKEN`. Run `cortex setup repair` BEFORE upgrading the
-> container so the token is provisioned and `CORTEX_USE_HTTP=true` is
+> container so the token is set up and `CORTEX_USE_HTTP=true` is
 > written to `.env`. The CLI defaults to HTTP transport from v0.26
 > onwards; to keep direct-DB behaviour, remove the line or set
 > `CORTEX_USE_HTTP=false` before running `cortex`.
@@ -55,32 +55,31 @@ cortex compose doctor --json | jq '.diagnostics | length'
 
 Order matters. Each step's failure mode is documented inline.
 
-1. **`cortex setup repair`** — idempotent. Provisions
+1. **`cortex setup repair`**: idempotent. Provisions
    `CORTEX_API_TOKEN` if missing and writes `CORTEX_USE_HTTP=true` if
-   absent. Preserves any existing operator override (including
+   absent. Preserves any existing admin override (including
    `CORTEX_USE_HTTP=false`). Run BEFORE pulling the new image so the
    container has a token to start with.
 
-2. **`cortex compose pull && cortex compose up`** — pull the v0.26
+2. **`cortex compose pull && cortex compose up`**: pull the v0.26
    image and recreate the container. The container fails fast if
    `CORTEX_API_TOKEN` is missing; step 1 prevents that. Wait until
    `cortex compose ps` reports `healthy` before proceeding.
 
-3. **Install new CLI binary on the deploy host** —
-   `cp ~/.cache/cargo/release/cortex ~/.local/bin/cortex` (or whatever
+3. **Install new CLI binary on the deploy host**:    `cp ~/.cache/cargo/release/cortex ~/.local/bin/cortex` (or whatever
    path you use). Keep a backup at `~/.local/bin/cortex.backup` for
    the rollback section below.
 
-4. **`systemctl --user restart syslog-sessions-watch`** — **CRITICAL**. The
+4. **`systemctl --user restart syslog-sessions-watch`**: **CRITICAL**. The
    sessions-watch daemon is long-running; the process loaded into memory
    uses the binary that was on disk at the LAST `systemctl start`.
    Without this restart, the running daemon may diverge silently from
    the new server's expectations (schema, write-path semantics).
 
-5. **Multi-host token propagation** — for every remote host that runs
+5. **Multi-host token propagation**: for every remote host that runs
    the `cortex` CLI, the new `CORTEX_API_TOKEN` must reach
    `~/.cortex/.env` (or wherever the host reads it). **DO NOT**
-   run `export CORTEX_API_TOKEN=...` in an interactive shell — it
+   run `export CORTEX_API_TOKEN=...` in an interactive shell: it
    leaks into shell history. Use one of:
 
    ```bash
@@ -92,7 +91,7 @@ Order matters. Each step's failure mode is documented inline.
 
    For systemd-managed CLIs, use an `EnvironmentFile=` unit pointing
    at `~/.cortex/.env` rather than `Environment=CORTEX_API_TOKEN=...`
-   (which is world-readable via `systemctl cat`).
+   (which is world-readable through `systemctl cat`).
 
 ## Post-deploy verification
 
@@ -168,7 +167,7 @@ systemctl --user restart syslog-sessions-watch
 
 If you also need to roll back the container image, run
 `cortex compose pull` against the previous tag and `cortex compose up`.
-The schema is backwards-compatible across v0.25 → v0.26; no DB rollback
+The schema is backwards-compatible across v0.25 to v0.26; no DB rollback
 is required for a same-day revert.
 
 ## Notes
@@ -180,11 +179,11 @@ is required for a same-day revert.
   This is a known limitation tracked for the v0.27 successor.
 
 - **`db backup` is local-only**: backup writes the file to a path on
-  the host invoking the CLI, which the container has no way to
-  service. Always invoke `db backup` in default mode
+  the host calling the CLI, which the container has no way to
+  service. Always call `db backup` in default mode
   (no `--http`, no `CORTEX_USE_HTTP=true`).
 
 - **`ai watch`, `ai index`, `ai add`, `ai doctor`, `ai smoke-watch`,
-  `ai watch-status`** — these read host filesystems or run host
+  `ai watch-status`**: these read host filesystems or run host
   processes and remain local-only. The CLI bails with a descriptive
   error if `--http` is passed to any of them.

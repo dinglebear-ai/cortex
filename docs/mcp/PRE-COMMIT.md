@@ -4,11 +4,11 @@ created: "2026-07-30"
 updated: 2026-09-27
 ---
 
-# Pre-commit Hook Configuration -- cortex
+# Pre-commit hook configuration
 
 Pre-commit checks run through [lefthook](https://github.com/evilmartians/lefthook),
 configured in `lefthook.yml` at the repo root. cortex ships **no Claude Code
-lifecycle hooks** — see [../plugin/HOOKS.md](../plugin/HOOKS.md).
+lifecycle hooks**: see [../plugin/HOOKS.md](../plugin/HOOKS.md).
 
 ## Hook configuration
 
@@ -18,7 +18,7 @@ Install the git hooks once per clone:
 lefthook install
 ```
 
-`lefthook.yml` pre-commit jobs (most wrapped in `scripts/with_timeout.sh` — the
+`lefthook.yml` pre-commit jobs (most wrapped in `scripts/with_timeout.sh`; the
 `diff check` and `skills` jobs run unwrapped):
 
 | Job | Command | Purpose |

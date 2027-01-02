@@ -10,7 +10,7 @@ Use the current code as the implementation reference and [AGENTS.md](../../AGENT
 
 ## Registry-driven adapters
 
-Cortex exposes one public MCP tool with an `action` discriminator. `src/mcp/actions.rs::ACTION_SPECS` and its supporting modules own action names, handlers, scopes, costs, and input/flag metadata. Schema, help, and dispatch must agree with the registry. Do not create a second hardcoded list in a transport adapter.
+Cortex offers one public MCP tool with an `action` discriminator. `src/mcp/actions.rs::ACTION_SPECS` and its supporting modules own action names, handlers, scopes, costs, and input/flag metadata. Schema, help, and dispatch must agree with the registry. Do not create a second hardcoded list in a transport adapter.
 
 MCP adapters decode and validate requests, enforce the applicable policy, call shared `CortexService` behavior in `src/app/`, and serialize bounded typed results. Keep timestamp normalization, defaults, query limits, correlation semantics, and blocking database execution at the shared service boundary rather than duplicating them in CLI, REST, and MCP.
 
@@ -24,7 +24,7 @@ Use parameterized SQL and bounded blocking helpers. Preserve connection/maintena
 
 ## Authentication and evidence
 
-MCP, REST, admin REST, OAuth, and machine-ingest routes have different policies. Use the existing auth helpers and their tests rather than pasting a generic token-comparison snippet into a new route. Shared port ownership does not mean shared credentials. See [AUTH.md](AUTH.md) and [SECURITY.md](../SECURITY.md).
+MCP, REST, admin REST, OAuth, and machine-ingest routes have different policies. Use the existing auth helpers and their tests rather than pasting a generic token-comparison snippet into a new route. Shared port ownership does not mean shared passwords or keys. See [AUTH.md](AUTH.md) and [SECURITY.md](../SECURITY.md).
 
 Treat transcript text and claimed hostnames as untrusted data. Retain evidence provenance, source identity, and observed/unknown coverage distinctions. A deterministic investigation must not trigger an LLM assessment without its separate CLI execution boundary.
 

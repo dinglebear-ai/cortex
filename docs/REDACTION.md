@@ -23,5 +23,5 @@ historical operational records would otherwise expose private infrastructure.
   and are retained.
 
 Executable setup instructions must use explicit placeholders or environment
-variables and explain where operators obtain the real value. Active Compose,
+variables and explain where admins obtain the real value. Active Compose,
 CI, and release metadata must never route to a documentation address.

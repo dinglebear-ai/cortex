@@ -64,7 +64,7 @@ just docs-generate
 just docs-check
 ```
 
-These commands require Python 3, Node.js, and the repository-selected Rust toolchain. They do not require pnpm, a running Cortex service, Docker, production credentials, or live fleet grants. Cargo may fetch locked dependencies and populate its build cache, but check mode must not modify tracked documentation or lockfiles.
+These commands require Python 3, Node.js, and the repository-selected Rust toolchain. They do not require pnpm, a running Cortex service, Docker, production passwords or keys, or live fleet grants. Cargo may fetch locked dependencies and populate its build cache, but check mode must not modify tracked documentation or lockfiles.
 
 | Output | Canonical inputs | Generator / check |
 | --- | --- | --- |
@@ -84,7 +84,7 @@ The deploy-template renderer, shell-completion generation, static browser export
 
 ### Required generator validation
 
-`just docs-check` runs hermetic generator regressions and all snapshot checks. `tests/live/selftest/ci-docs.sh` runs the same checks alongside live-workflow shape checks. CI invokes it from both the Rust Tests job and the non-Rust Docs Contract job. The CI router recognizes schema inputs, packaged mirrors, root licenses, and the generated coverage document; local `cargo xtask pre-push` also runs the generator gate for docs and Rust inputs.
+`just docs-check` runs hermetic generator regressions and all snapshot checks. `tests/live/selftest/ci-docs.sh` runs the same checks alongside live-workflow shape checks. CI calls it from both the Rust Tests job and the non-Rust Docs Contract job. The CI router recognizes schema inputs, packaged mirrors, root licenses, and the generated coverage document; local `cargo xtask pre-push` also runs the generator gate for docs and Rust inputs.
 
 After a correction, run generation twice and confirm the second pass produces no further diff. Run check mode and confirm that it leaves the tree unchanged. Commit regenerated snapshots with their source/generator changes; do not weaken validators to accept stale output.
 

@@ -4,7 +4,7 @@ created: "2026-07-30"
 updated: "2026-07-30"
 ---
 
-# MCP Elicitation -- cortex
+# MCP elicitation
 
 ## Overview
 
@@ -12,7 +12,7 @@ Elicitation is an MCP protocol capability that allows servers to request informa
 
 ## Why no elicitation
 
-cortex is a self-contained syslog receiver with no interactive first-run prompts. There are no upstream credentials to collect via MCP elicitation. All configuration is handled via environment variables, `config.toml`, and plugin `userConfig`.
+cortex is a self-contained syslog receiver with no interactive first-run prompts. There are no upstream passwords or keys to collect through MCP elicitation. All configuration is handled through environment variables, `config.toml`, and plugin `userConfig`.
 
 Most MCP actions are read-only and require `cortex:read` when auth is mounted. A small set of state-changing/admin actions exists:
 
@@ -30,7 +30,7 @@ Instead of elicitation, cortex uses:
 | --- | --- |
 | Environment variables | All runtime configuration |
 | `config.toml` | Local development overrides |
-| Plugin `userConfig` | MCP URL and API token when installed via Claude Code plugin |
+| Plugin `userConfig` | MCP URL and API token when installed through Claude Code plugin |
 
 ## See also
 

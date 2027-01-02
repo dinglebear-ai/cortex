@@ -4,9 +4,9 @@ created: 2026-05-16
 updated: 2026-07-30
 ---
 
-# Severity Vocabulary Mappings Contract
+# Severity vocabulary mappings contract
 
-**Status:** Contract — source of truth
+**Status:** Contract, source of truth
 **Date:** 2026-05-16
 **Pinning header:**
 
@@ -65,9 +65,9 @@ A domain-specific enum unrelated to severity. Source:
 | Value | Semantics | Sample log line |
 |---|---|---|
 | `success` | Authentication completed successfully. The user is now authenticated. | Authelia: `{"level":"info","msg":"Authentication attempt successful","method":"POST","path":"/api/firstfactor","username":"alice"}` → `auth_outcome=success`. SWAG: `200` on a `/login` endpoint when the response indicates success → `auth_outcome=success`. |
-| `failure` | Credentials were provided and rejected. Distinct from `denied` — the user attempted to authenticate and got it wrong. | Authelia: `{"level":"error","msg":"Unsuccessful 1FA authentication attempt by user 'bob'", …}` → `auth_outcome=failure`. SWAG: `401` on `/login` → `auth_outcome=failure`. |
-| `denied` | Access was refused without an authentication attempt — e.g. an unauthenticated request to a protected endpoint, or an IP-blocked attempt. | SWAG: `403` from the authelia auth_request module before any credential was supplied → `auth_outcome=denied`. fail2ban: a connection from a banned IP → `auth_outcome=denied`. |
-| `challenge` | An MFA prompt was issued; the user has not yet completed it. The result is "pending" from the user's perspective. | Authelia: `{"level":"info","msg":"Authentication attempt successful","path":"/api/secondfactor/totp"}` for the **first factor** before the second factor completes — distinct event from the eventual success/failure. |
+| `failure` | Credentials were provided and rejected. Distinct from `denied`: the user attempted to authenticate and got it wrong. | Authelia: `{"level":"error","msg":"Unsuccessful 1FA authentication attempt by user 'bob'", …}` → `auth_outcome=failure`. SWAG: `401` on `/login` → `auth_outcome=failure`. |
+| `denied` | Access was refused without an authentication attempt, e.g. an unauthenticated request to a protected endpoint, or an IP-blocked attempt. | SWAG: `403` from the authelia auth_request module before any credential was supplied → `auth_outcome=denied`. fail2ban: a connection from a banned IP → `auth_outcome=denied`. |
+| `challenge` | An MFA prompt was issued; the user has not yet completed it. The result is "pending" from the user's perspective. | Authelia: `{"level":"info","msg":"Authentication attempt successful","path":"/api/secondfactor/totp"}` for the **first factor** before the second factor completes, distinct event from the eventual success/failure. |
 
 **Where this vocabulary is used:**
 
@@ -87,7 +87,7 @@ enrichment-framework spec §13 open question 2) requires:
 
 **`auth_outcome` does NOT map onto severity.** A `success` event is
 typically `info`, a `failure` is `notice` or `warning`, a `denied` is
-`warning`, and a `challenge` is `info` — but these are conventions of
+`warning`, and a `challenge` is `info`, but these are conventions of
 the parsing source, not a normative mapping. In the planned operator-defined rule design, authors who care about both would filter on both: `field_eq = { auth_outcome = "failure" }` and `severity_min = "warn"`. Current built-in evaluators do not consume that configurable rule syntax.
 
 ---
@@ -100,7 +100,7 @@ This UX-oriented classification belongs to the **planned operator-defined rule/d
 |---|---|---|---|---|
 | `info` | Planned: **never pushed** as a standalone alert; surfaces in the tiered digest design. | n/a | n/a | n/a |
 | `warn` | Planned: single push on first match. | Planned: identical fingerprint suppressed for `dedup_window` (default 1800 s). | **Not implemented.** The design proposes suppression into the next digest, but current Cortex has no quiet-hours runtime policy and rejects `[notifications.quiet_hours]` config. | Planned: no repeat. |
-| `critical` | Planned: first push immediately. | Planned: first fire pushes; re-fires within `dedup_window` (default 600 s) are coalesced into `fire_count` (digest spec §6, §7). | **Not implemented.** The design proposes bypassing quiet hours, including per-rule overrides, but no current runtime quiet-hours behavior exists. | Planned: repeat every `repeat_seconds` (default 1800 s) until acked via the unimplemented `alerts_ack` MCP action. |
+| `critical` | Planned: first push immediately. | Planned: first fire pushes; re-fires within `dedup_window` (default 600 s) are coalesced into `fire_count` (digest spec §6, §7). | **Not implemented.** The design proposes bypassing quiet hours, including per-rule overrides, but no current runtime quiet-hours behavior exists. | Planned: repeat every `repeat_seconds` (default 1800 s) until acked through the unimplemented `alerts_ack` MCP action. |
 
 **Where this planned vocabulary is specified:**
 
@@ -142,7 +142,7 @@ This is the canonical mapping for the planned operator-defined rule/digest contr
 - `debug` / `info` / `notice` are all "things you can read in the
   morning digest." Nothing here pages a human.
 - `warning` / `err` are "things you'd want to know about same-day."
-  Both push at the `warn` tier — there is no UX difference between a
+  Both push at the `warn` tier: there is no UX difference between a
   homelab warning and a homelab error from an alerting standpoint;
   the underlying syslog severity is preserved in the row for
   forensics.
@@ -151,7 +151,7 @@ This is the canonical mapping for the planned operator-defined rule/digest contr
   critical alerts bypass suppression, but quiet-hours runtime behavior is not
   implemented today.
 
-This mapping is **one-way**. Going backwards (tier → severity) is
+This mapping is **one-way**. Going backwards (tier to severity) is
 ambiguous and not defined.
 
 ---
@@ -228,7 +228,7 @@ Why we don't collapse to one or two:
 | Vocabulary | Why it must exist independently |
 |---|---|
 | **Syslog severities (8)** | A fixed UNIX standard. Routers, switches, embedded gear, and every userspace daemon on Earth emit syslog severities. Redefining or collapsing them would lose information at ingest. Preserve them on the row as-is. |
-| **`auth_outcome` (4)** | A domain-specific enum that is orthogonal to severity. A `success` is `info`, a `failure` is `notice`/`warning`, a `denied` could be either — the dimension is "what happened to the auth attempt," not "how alarming was it." Folding it into severity would lose the auth/non-auth distinction that powers brute-force detection rules. |
+| **`auth_outcome` (4)** | A domain-specific enum that is orthogonal to severity. A `success` is `info`, a `failure` is `notice`/`warning`, a `denied` could be either: the dimension is "what happened to the auth attempt," not "how alarming was it." Folding it into severity would lose the auth/non-auth distinction that powers brute-force detection rules. |
 | **Alert tiers (3)** | A UX concept. Operators care about three buckets: "I'll read it tomorrow" (info), "I'll deal with it before the day ends" (warn), and "wake me up" (critical). 8 syslog severities is too many for a phone notification UI; 4 auth_outcomes is orthogonal to alerting. The 3-bucket distillation is what notification rules and quiet-hours logic operate on. |
 
 The three vocabularies meet at exactly one point: `severity_min` on a
@@ -238,31 +238,30 @@ to cross between vocabularies.
 
 ---
 
-## 7. Anti-patterns — what NOT to do
+## 7. Anti-patterns: what NOT to do
 
 The following patterns are forbidden by this contract. Code reviewers
 SHOULD reject PRs that introduce them.
 
 1. **Don't filter notification rules on raw syslog severity.** The rule
-   schema does not allow `severity = "err"` as a match operator —
-   only `severity_min = <tier>` (an alert-tier value) is supported.
+   schema does not allow `severity = "err"` as a match comparison, only `severity_min = <tier>` (an alert-tier value) is supported.
    This forces every rule to think in alert tiers and prevents
    bikeshedding on whether `notice` or `info` should fire a push.
 
 2. **Don't render an alert tier as a syslog severity.** When emitting
    a push, the `type` field is apprise's enum (`info` / `warning` /
    `failure`), not a syslog severity. Don't map `critical` to `crit`
-   in an apprise payload — they are different vocabularies that
+   in an apprise payload: they are different vocabularies that
    happen to share some letters.
 
 3. **Don't introduce a 4th vocabulary.** "Effective severity,"
-   "incident urgency," "page priority" — pick one of the three above
+   "incident urgency," "page priority": pick one of the three above
    and use it. Adding a 4th overlapping vocabulary forces every
    downstream consumer to learn one more mapping function.
 
 4. **Don't write `auth_outcome` to the `severity` column.** They look
    superficially similar (both 4-ish values) but they mean different
-   things. The DB schema enforces this — `auth_outcome` is its own
+   things. The DB schema enforces this: `auth_outcome` is its own
    column added by enrichment migration 10.
 
 5. **Don't expose syslog severities in planned alert-tier UIs.** The
@@ -274,27 +273,27 @@ SHOULD reject PRs that introduce them.
 6. **Don't introduce `severity = "warn"` (the abbreviated form) into
    the syslog vocabulary.** The syslog name is `warning` (full word);
    the alert-tier name is `warn` (abbreviated). The asymmetry is
-   intentional — it makes typos cheap to spot in review.
+   intentional: it makes typos cheap to spot in review.
 
 ---
 
-## 8. Self-check — every spec reference is covered
+## 8. Self-check: every spec reference is covered
 
 | Spec / contract reference | Resolved by this contract |
 |---|---|
 | `notification-rules.schema.json::severityTier` enum | §3 (the canonical 3-tier definition). |
 | `notification-rules.schema.json::matchClause.severity_min` | §4, §5 (mapping + interpretation + SQL fragment). |
-| Planned `mcp-actions.md::alerts_active` request `severity_min` | §5 — same planned predicate as rule matchers. |
+| Planned `mcp-actions.md::alerts_active` request `severity_min` | §5: same planned predicate as rule matchers. |
 | `mcp-actions.md` error code list mentions `agent_offline` / `rate_limited` / etc. (line 36) | Out of scope (those are MCP error codes, not severity vocabularies). |
 | `digest-notifications-design.md` §3 apprise `type` mapping | §3 tier table covers it. |
-| `digest-notifications-design.md` §7 severity tiers table | §3 — same definitions. |
+| `digest-notifications-design.md` §7 severity tiers table | §3: same definitions. |
 | `parser-trait.rs::AuthOutcome` enum | §2. |
-| `parser-trait.rs::ParserOutput::severity: Option<&'static str>` | §1 — must be one of the 8 syslog severity strings. |
-| `incident-card.md` §2 `severity_max` placeholder | §1 — must be one of the 8 syslog severity strings (the **maximum** severity, i.e. lowest numeric value, of the sample logs in the incident). |
-| `src/db/queries.rs::SEVERITY_LEVELS` (line 880) | §1 — same 8 values in the same order. |
+| `parser-trait.rs::ParserOutput::severity: Option<&'static str>` | §1: must be one of the 8 syslog severity strings. |
+| `incident-card.md` §2 `severity_max` placeholder | §1: must be one of the 8 syslog severity strings (the **maximum** severity, i.e. lowest numeric value, of the sample logs in the incident). |
+| `src/db/queries.rs::SEVERITY_LEVELS` (line 880) | §1: same 8 values in the same order. |
 | `src/app/correlate.rs::13` (severity threshold slicing) | Uses §1 as the underlying scale. |
 | `enrichment-framework-design.md` §7.3 Authelia → `auth_outcome` mapping | §2. |
-| `enrichment-framework-design.md` §13 open question 2 (`locked`) | §2 stability note — extending the enum is a tracked process. |
+| `enrichment-framework-design.md` §13 open question 2 (`locked`) | §2 stability note: extending the enum is a tracked process. |
 
 ---
 
@@ -304,8 +303,8 @@ SHOULD reject PRs that introduce them.
 |---|---|
 | `docs/contracts/notification-rules.schema.json` line 71 (`severity_min` description) | Add: "Maps to the underlying syslog severity per docs/contracts/severity-mappings.md §4." |
 | Planned `docs/contracts/mcp-actions.md::alerts_active` | Cross-link to severity-mappings.md §5 for the proposed `severity_min` predicate semantics when the action lands. |
-| `docs/superpowers/specs/2026-05-16-digest-notifications-design.md` §7 (Severity Tiers table) | Cross-link to severity-mappings.md §3, §4 — the spec table's `info`/`warn`/`critical` definitions are repeated here. |
-| `docs/superpowers/specs/2026-05-16-enrichment-framework-design.md` §7.3 (Authelia `auth_outcome`) | Cross-link to severity-mappings.md §2 — the four-value enum is normative here. |
+| `docs/superpowers/specs/2026-05-16-digest-notifications-design.md` §7 (Severity Tiers table) | Cross-link to severity-mappings.md §3, §4: the spec table's `info`/`warn`/`critical` definitions are repeated here. |
+| `docs/superpowers/specs/2026-05-16-enrichment-framework-design.md` §7.3 (Authelia `auth_outcome`) | Cross-link to severity-mappings.md §2: the four-value enum is normative here. |
 | `docs/contracts/parser-trait.rs::AuthOutcome` doc comment | Add: "See docs/contracts/severity-mappings.md §2 for value semantics and sample log lines." |
 | `docs/contracts/incident-card.md` §2 `severity_max` row | Already correct; this contract makes the constraint explicit (must be one of the 8 syslog severity strings). |
 | `src/mcp/schemas.rs` (when `alerts_active` action lands) | Use the closed enum `["info","warn","critical"]` for `severity_min`, identical to notification-rules.schema.json. Document the mapping. |

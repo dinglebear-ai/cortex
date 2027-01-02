@@ -1,4 +1,4 @@
-# Fleet Deployment — cortex expansion
+# Fleet deployment: cortex expansion
 
 These artifacts deploy the operational side of epic
 `cortex-6uoy` (full-fleet log ingest + OTLP). Phase 1 (OTLP receiver)
@@ -6,12 +6,12 @@ and Phase 2 (enrichment + retention) are pure Rust changes already in the
 cortex binary; the files in this directory are the manual deployment
 steps for Phases 3–5.
 
-**Deploy mechanism: manual SSH per host.** No Ansible, no automation — match
+**Deploy mechanism: manual SSH per host.** No Ansible, no automation: match
 the rest of the homelab's posture.
 
 ---
 
-## Phase 3 — host-wide journald + AI transcripts
+## Phase 3: host-wide journald + AI transcripts
 
 Copy the environment template, replace every value with a resolvable host or
 address for your deployment, then source it before running any command below:
@@ -33,7 +33,7 @@ scripts/check-deploy-hosts.sh
 
 * WSL hosts (<WINDOWS_WSL_HOST>, <LAPTOP_WSL_HOST>) need `[boot] systemd=true` in
   `/etc/wsl.conf`, then `wsl --shutdown` from PowerShell to restart. Verify
-  with `systemctl status` after restart — must show "running."
+  with `systemctl status` after restart: must show "running."
 * `/var/spool/rsyslog/` must exist on every host. Create with
   `sudo mkdir -p /var/spool/rsyslog && sudo chown syslog:syslog /var/spool/rsyslog`
   if absent.
@@ -76,10 +76,10 @@ mcporter call --config config/mcporter.json cortex.search 'tag:claude-transcript
 
 ---
 
-## Phase 4 — <EDGE_HOST> specialty sources
+## Phase 4: <EDGE_HOST> specialty sources
 
 Three drop-ins, deploy in the **specified order** (authelia → swag → adguard).
-The order matters: AdGuard is the highest-volume source — deploy it last so
+The order matters: AdGuard is the highest-volume source. Deploy it last so
 the other sources are already stable.
 
 ### Resolve `<PATH-TO-...>` placeholders first
@@ -160,7 +160,7 @@ ssh "$EDGE_HOST" 'sudo mv /tmp/36-adguard.conf /etc/rsyslog.d/ \
 ### Vaultwarden gap check
 
 Before adding a vaultwarden imfile drop-in, check whether its events are
-already arriving via container stdout ingestion:
+already arriving through container stdout ingestion:
 
 ```bash
 mcporter call --config config/mcporter.json cortex.search query=vaultwarden limit=10
@@ -182,7 +182,7 @@ export CORTEX_ADGUARD_SOURCE_IP="$EDGE_SOURCE_IP"
 
 ---
 
-## Phase 5 — OTel client config (claude code + codex)
+## Phase 5: OTel client config (Claude Code and Codex)
 
 Hosts: **<DEV_HOST>, <WINDOWS_WSL_HOST>, <LAPTOP_WSL_HOST>**.
 
@@ -203,13 +203,13 @@ Render both endpoint templates using the sourced environment first:
 scripts/render-deploy-templates.sh
 ```
 
-`~/.claude/settings.json` — **merge** the `env` block from
+`~/.claude/settings.json`: **merge** the `env` block from
 `deploy/rendered/claude-code-settings.example.json` into the existing file
 (do not overwrite). On a fresh host, copy the example file directly.
 
 ### Codex
 
-`~/.codex/config.toml` — append the `[otel]` block from
+`~/.codex/config.toml`: append the `[otel]` block from
 `deploy/rendered/codex-config.example.toml`. Create the file if absent.
 
 ### Verify

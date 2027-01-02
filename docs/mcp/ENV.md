@@ -4,7 +4,7 @@ created: "2026-07-30"
 updated: "2026-07-30"
 ---
 
-# Environment Variable Reference -- cortex
+# Environment variable reference
 
 Concise reference. See [CONFIG.md](../CONFIG.md) for full documentation including config.toml overlay and validation rules.
 
@@ -14,7 +14,7 @@ Concise reference. See [CONFIG.md](../CONFIG.md) for full documentation includin
 
 | Path | How | Credentials |
 |------|-----|-------------|
-| **Plugin** | Claude Code connects via HTTP; server mode delegates setup to `cortex setup repair` / `cortex setup deploy local` | `${user_config.*}` in `.mcp.json`; setup writes `~/.cortex/.env` |
+| **Plugin** | Claude Code connects through HTTP; server mode delegates setup to `cortex setup repair` / `cortex setup deploy local` | `${user_config.*}` in `.mcp.json`; setup writes `~/.cortex/.env` |
 | **One-line installer** | `curl .../install.sh \| sh` then `cortex setup` | `~/.cortex/.env` |
 | **Docker** | `docker compose up -d` | `.env` file |
 | **Bare metal** | `cargo run --release -- serve mcp` or `cortex serve mcp` | `config.toml` or env vars |
@@ -80,11 +80,11 @@ pull compatibility mode for explicit remote Docker Engine HTTP endpoints.
 | Variable | Required | Default | Description | Sensitive |
 | --- | --- | --- | --- | --- |
 | `CORTEX_DOCKER_INGEST_ENABLED` | no | `false` | Enable legacy central pull Docker log ingestion from remote Docker-compatible HTTP endpoints | no |
-| `CORTEX_DOCKER_HOSTS` | yes, if Docker ingest is enabled | (none) | Comma-separated hostnames — each becomes `http://<host>:2375` (e.g. `edgehost,nashost`) | no |
+| `CORTEX_DOCKER_HOSTS` | yes, if Docker ingest is enabled | (none) | Comma-separated hostnames: each becomes `http://<host>:2375` (e.g. `edgehost,nashost`) | no |
 | `CORTEX_DOCKER_RECONNECT_INITIAL_MS` | no | `1000` | Initial reconnect delay after host stream failure | no |
 | `CORTEX_DOCKER_RECONNECT_MAX_MS` | no | `30000` | Maximum reconnect delay after repeated failures | no |
 
-Hosts specified via `CORTEX_DOCKER_HOSTS` default to plain `http://` on port 2375 — use only on trusted private networks or behind firewall/TLS controls. Older setups may point these at docker-socket-proxy, but the deployed agent path is preferred.
+Hosts specified through `CORTEX_DOCKER_HOSTS` default to plain `http://` on port 2375: use only on trusted private networks or behind firewall/TLS controls. Older setups may point these at docker-socket-proxy, but the deployed agent path is preferred.
 
 ## Logging
 

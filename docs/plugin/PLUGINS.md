@@ -12,7 +12,7 @@ license: MIT
 description: Current cortex Claude Code plugin manifest reference.
 -->
 
-# Plugin Manifest Reference -- cortex
+# Plugin manifest reference
 
 This repo currently ships the Claude Code plugin manifest at
 `plugins/install-cortex/.claude-plugin/plugin.json`. Plugin manifests are intentionally unversioned;
@@ -41,7 +41,7 @@ The current manifest declares:
 | Field | Purpose |
 | --- | --- |
 | `mcpServers` | Points Claude Code at `./.mcp.json` |
-| `skills` | Exposes repo-local plugin skills |
+| `skills` | Offers repo-local plugin skills |
 | `userConfig.server_url` | Base HTTP URL for the running cortex server |
 | `userConfig.api_token` | Required Bearer token used by the plugin MCP client; enforced by the server unless `no_auth=true` |
 | `userConfig.no_auth` | Explicitly disables static-token enforcement for loopback deployments; non-loopback server deployments also require `CORTEX_TRUSTED_GATEWAY_NO_AUTH=true` |

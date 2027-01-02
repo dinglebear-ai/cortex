@@ -4,7 +4,7 @@ created: 2026-04-04
 updated: 2026-07-30
 ---
 
-# Security Guardrails -- cortex
+# Security guardrails
 
 Safety and security patterns enforced across cortex.
 
@@ -12,7 +12,7 @@ Safety and security patterns enforced across cortex.
 
 ### Storage
 
-- All credentials in `.env` with `chmod 600` permissions
+- All passwords and keys in `.env` with `chmod 600` permissions
 - Never commit `.env` or any file containing secrets
 - Use `.env.example` as a tracked template with placeholder values only
 - Generate tokens with `openssl rand -hex 32`
@@ -37,7 +37,7 @@ Git hooks are managed by [lefthook](https://github.com/evilmartians/lefthook) (`
 | --- | --- |
 | `scripts/block-env-commits.sh` (`env_guard`) | Blocks commits containing env-credential patterns (e.g. real token values) |
 
-The other pre-commit commands (`diff_check`, `yaml`, `lint`, `format`, `skills`) enforce hygiene, and pre-push runs the full test suite. `.env.example` is maintained by hand — treat it as the documentation template, not a generated guarantee that every variable the server reads is listed.
+The other pre-commit commands (`diff_check`, `yaml`, `lint`, `format`, `skills`) enforce hygiene, and pre-push runs the full test suite. `.env.example` is maintained by hand: treat it as the documentation template, not a generated guarantee that every variable the server reads is listed.
 
 
 ### Credential rotation
@@ -64,7 +64,7 @@ Token comparison uses `subtle::ConstantTimeEq` to prevent timing attacks.
 
 ### Unauthenticated by default
 
-When `CORTEX_TOKEN` is not set, the MCP endpoint is open. This is acceptable for LAN-only deployments but not recommended when exposed via reverse proxy.
+When `CORTEX_TOKEN` is not set, the MCP endpoint is open. This is acceptable for LAN-only deployments but not recommended when exposed through reverse proxy.
 
 ### Health endpoint
 
@@ -93,7 +93,7 @@ ENV RUST_LOG=info
 ENV CORTEX_DB_PATH=/data/cortex.db
 ```
 
-No credentials are baked into the image. Verify with:
+No passwords or keys are baked into the image. Verify with:
 
 ```bash
 docker inspect cortex:latest | jq '.[0].Config.Env'
@@ -101,7 +101,7 @@ docker inspect cortex:latest | jq '.[0].Config.Env'
 
 ### Resource limits
 
-The compose file sets memory and CPU limits, both configurable via env vars:
+The compose file sets memory and CPU limits, both configurable through env vars:
 
 ```yaml
 deploy:
@@ -119,7 +119,7 @@ Raise `CORTEX_MEMORY_LIMIT` (e.g. `4G`) on hosts with very large databases.
 
 ### CORS restriction
 
-CORS is restricted to `localhost:3100` and `127.0.0.1:3100`. MCP CLI clients (mcporter, curl) are not browser-based and ignore CORS entirely. This prevents malicious webpages from exfiltrating the log database via cross-origin browser fetch.
+CORS is restricted to `localhost:3100` and `127.0.0.1:3100`. MCP CLI clients (mcporter, curl) are not browser-based and ignore CORS entirely. This prevents malicious webpages from exfiltrating the log database through cross-origin browser fetch.
 
 ### Port 1514 vs 514
 
@@ -132,7 +132,7 @@ sudo iptables -t nat -A PREROUTING -p tcp --dport 514 -j REDIRECT --to-port 1514
 
 ### SWAG reverse proxy
 
-When exposing MCP over HTTPS via SWAG:
+When exposing MCP over HTTPS through SWAG:
 - Add auth at the proxy layer or set `CORTEX_TOKEN`
 - Add public reverse-proxy hostnames to `CORTEX_ALLOWED_HOSTS` so RMCP Host validation accepts them
 - Use `/config/nginx/proxy-confs/cortex.subdomain.conf` on the SWAG host, or an equivalent nginx vhost
@@ -145,7 +145,7 @@ Syslog content (hostname, message, app_name) is untrusted user-controlled data. 
 
 ### FTS5 query injection
 
-`search_logs` passes user queries to SQLite FTS5. FTS5 query syntax is its own DSL (not SQL), so SQL injection is not possible via the query parameter. Invalid FTS5 syntax returns a database error, not a security vulnerability.
+`search_logs` passes user queries to SQLite FTS5. FTS5 query syntax is its own DSL (not SQL), so SQL injection is not possible through the query parameter. Invalid FTS5 syntax returns a database error, not a security vulnerability.
 
 ### SQL parameterization
 
@@ -153,6 +153,6 @@ All SQL queries use parameterized bindings (`params![]` and `named_params![]`). 
 
 ## Logging
 
-- Never log credentials, tokens, or API keys
+- Never log passwords or keys, tokens, or API keys
 - Auth failure logs include method and path but never the submitted token value
 - `RUST_LOG=debug` and `RUST_LOG=trace` are safe for development -- no secrets are emitted at any log level

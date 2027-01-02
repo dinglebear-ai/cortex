@@ -1,10 +1,10 @@
 ---
-title: "MCP Actions Contract — Superpowers Epics D / E / F"
+title: "MCP Actions Contract: Superpowers Epics D / E / F"
 created: 2026-05-16
 updated: 2026-07-30
 ---
 
-# MCP Actions Contract — Superpowers Epics D / E / F
+# MCP actions contract: superpowers epics D / E / F
 
 **Status:** Historical epic design contract. The current production MCP surface
 is `docs/contracts/mcp-actions-current.md`, with runtime source of truth in
@@ -13,18 +13,18 @@ design targets and are not active behavior today.
 
 This file is a contract derived from:
 
-- `docs/superpowers/specs/2026-05-16-probe-registry-design.md` (epic D — `cortex-fue9`)
-- `docs/superpowers/specs/2026-05-16-digest-notifications-design.md` (epic E — `cortex-h6dg`)
-- `docs/superpowers/specs/2026-05-16-rag-incidents-design.md` (epic F — `cortex-h6da`)
-- `docs/superpowers/specs/2026-05-16-agent-mode-design.md` (epic A — `cortex-qgnx`) — for `status.agents` extension
-- `docs/superpowers/specs/2026-05-16-api-pollers-design.md` (epic C — `cortex-awvr`) — for `status.pollers` extension
-- `docs/superpowers/specs/2026-05-16-enrichment-framework-design.md` (epic B — `cortex-1wjr`) — for `search` filter additions
+- `docs/superpowers/specs/2026-05-16-probe-registry-design.md` (epic D: `cortex-fue9`)
+- `docs/superpowers/specs/2026-05-16-digest-notifications-design.md` (epic E: `cortex-h6dg`)
+- `docs/superpowers/specs/2026-05-16-rag-incidents-design.md` (epic F: `cortex-h6da`)
+- `docs/superpowers/specs/2026-05-16-agent-mode-design.md` (epic A, `cortex-qgnx`): for `status.agents` extension
+- `docs/superpowers/specs/2026-05-16-api-pollers-design.md` (epic C, `cortex-awvr`): for `status.pollers` extension
+- `docs/superpowers/specs/2026-05-16-enrichment-framework-design.md` (epic B, `cortex-1wjr`): for `search` filter additions
 
 Changing it requires updating the spec first.
 
-## 1. Purpose & Pinning
+## 1. Purpose & pinning
 
-This contract enumerates every **new** MCP action introduced by the six 2026-05-16 superpowers epics, along with the additive changes to existing actions (`status`, `search`, `correlate`). Every action dispatches through `src/mcp/tools.rs` under the existing `cortex` super-tool via the `action` argument, and every JSON Schema follows the conventions already established in `src/mcp/schemas.rs` (draft 2020-12, additive-only properties, string enums for closed sets).
+This contract enumerates every **new** MCP action introduced by the six 2026-05-16 superpowers epics, along with the additive changes to existing actions (`status`, `search`, `correlate`). Every action dispatches through `src/mcp/tools.rs` under the existing `cortex` super-tool through the `action` argument, and every JSON Schema follows the conventions already established in `src/mcp/schemas.rs` (draft 2020-12, additive-only properties, string enums for closed sets).
 
 All actions return the standard envelope:
 
@@ -46,28 +46,28 @@ Or on error:
 
 `code` values used by the new actions: `agent_offline`, `agent_unavailable_capability`, `probe_timeout`, `invalid_params`, `not_found`, `internal`, `rate_limited`, `embed_pending`, `synthesis_unavailable`.
 
-### 1.1 Agent JSON-RPC error → MCP error translation
+### 1.1 Agent JSON-RPC error to MCP error translation
 
-When an MCP action dispatches to a per-host agent via the agent protocol, the agent's JSON-RPC error response (`agent-protocol.md` §5) is translated into the MCP error envelope above. This table is the contract.
+When an MCP action dispatches to a per-host agent through the agent protocol, the agent's JSON-RPC error response (`agent-protocol.md` §5) is translated into the MCP error envelope above. This table is the contract.
 
 | Agent JSON-RPC code (from agent-protocol.md §5) | Code name | MCP error code | MCP `error.message` template | Notes |
 |---|---|---|---|---|
 | -32600 | InvalidRequest | `invalid_params` | "Agent rejected request: <detail>" | Server-side bug in our RPC; logs at error level |
 | -32601 | MethodNotFound | `internal` | "Agent does not support method <m>" | Indicates protocol-version drift |
 | -32602 | InvalidParams | `invalid_params` | "Invalid probe parameters: <detail>" | Pass through param validation issues |
-| -32000 | AuthFailed | `internal` | "Agent authentication state invalid" | Operator visibility — agent will reconnect |
+| -32000 | AuthFailed | `internal` | "Agent authentication state invalid" | Operator visibility: agent will reconnect |
 | -32004 | UnknownHost | `not_found` | "Host <host_id> not found" | When MCP caller specifies a host_id that has no agents row |
 | -32005 | TokenRotationRequired | `internal` | "Agent token rotation in progress" | Transient; retry after agent reconnects |
 | -32010 | ProbeUnavailable | `agent_unavailable_capability` | "Agent does not advertise probe <name>" | Capability mismatch |
 | -32011 | ProbeTimeout | `probe_timeout` | "Probe <name> on <host> timed out after <ms>ms" | Per-probe timeout from spec D |
 | -32007 | BufferOverflow | `internal` | "Agent buffer overflow during operation" | Backpressure leaked through |
 | -32008 | PayloadTooLarge | `invalid_params` | "Probe response exceeded size limit" | Spec D's 1 MiB cap |
-| (connection lost) | — | `agent_offline` | "Agent <host_id> is not connected" | Wraps WS-level disconnect; not a JSON-RPC error itself |
-| (no response within MCP action timeout) | — | `agent_offline` | "Agent <host_id> did not respond within <timeout>s" | MCP-level timeout overrides agent timeout |
+| (connection lost) | none | `agent_offline` | "Agent <host_id> is not connected" | Wraps WS-level disconnect; not a JSON-RPC error itself |
+| (no response within MCP action timeout) | none | `agent_offline` | "Agent <host_id> did not respond within <timeout>s" | MCP-level timeout overrides agent timeout |
 
 MCP `error.data` MAY include the underlying JSON-RPC code in `agent_rpc_code` for diagnostic purposes; clients should not rely on it for control flow.
 
-## 2. Action Index
+## 2. Action index
 
 | Action | Epic | Description | Breaking-change policy |
 |---|---|---|---|
@@ -90,7 +90,7 @@ MCP `error.data` MAY include the underlying JSON-RPC code in `agent_rpc_code` fo
 
 16 actions are specified by this historical cross-epic contract. Five Epic E notification actions (`alerts_ack`, `alerts_active`, `digest_preview`, `rules_fire_history`, `rules_list`) remain planned and are not present in the current MCP dispatch surface.
 
-## 3. Common Schemas
+## 3. Common schemas
 
 ### 3.1 Freshness envelope (used by all probe-backed actions)
 
@@ -106,7 +106,7 @@ Every probe action wraps its payload with these three fields:
 
 When `agent_online` is `false`, the action returns the last `probe_results` row plus `last_seen_at`; if no row exists, response is `{"status": "no_data", "agent_online": false, "last_seen_at": "..."}`.
 
-When the agent is online but does not advertise the probe in its capability handshake, response is `{"status": "unavailable", "reason": "...", "available_probes": [...]}` — no RPC is attempted.
+When the agent is online but does not advertise the probe in its capability handshake, response is `{"status": "unavailable", "reason": "...", "available_probes": [...]}`, no RPC is attempted.
 
 ### 3.2 Common probe params
 
@@ -119,13 +119,13 @@ When the agent is online but does not advertise the probe in its capability hand
 
 ---
 
-## 4. Action Specifications
+## 4. Action specifications
 
 ### agent_status
 
 **Source:** epic D, `2026-05-16-probe-registry-design.md` §9.7.
 
-**Purpose:** Report per-host agent connection state, advertised capabilities, current probe schedule, and last-seen timestamps. Always live — no caching. Omit `host` for fleet view.
+**Purpose:** Report per-host agent connection state, advertised capabilities, current probe schedule, and last-seen timestamps. Always live, no caching. Omit `host` for fleet view.
 
 **Params:**
 
@@ -225,7 +225,7 @@ Response:
 
 **Error modes:** `not_found` (host not present in `agents` table); `invalid_params` (malformed `host`).
 
-**Freshness:** N/A — live read of WS connection state.
+**Freshness:** N/A, live read of WS connection state.
 
 **Agent offline behavior:** still returns the row; `connection_state` becomes `Disconnected` and `last_seen` carries the most recent activity timestamp.
 
@@ -282,7 +282,7 @@ Response:
 
 **Error modes:** `not_found` (no matching row in `alert_state`); `invalid_params` (unparseable snooze duration).
 
-**Freshness:** N/A — writes through to SQLite synchronously.
+**Freshness:** N/A, writes through to SQLite synchronously.
 
 ---
 
@@ -448,7 +448,7 @@ Response:
 
 **Source:** epic E §10, §12.
 
-**Purpose:** Render the morning digest markdown **without delivering** it via apprise. Used for template tuning and for `cortex digest preview` CLI.
+**Purpose:** Render the morning digest markdown **without delivering** it through apprise. Used for template tuning and for `cortex digest preview` CLI.
 
 **Params:**
 
@@ -494,7 +494,7 @@ Response:
 
 **Error modes:** `internal` (template render error); `invalid_params`.
 
-**Freshness:** N/A — drives off live SQLite at call time.
+**Freshness:** N/A, drives off live SQLite at call time.
 
 **Locked ambiguity:** spec §14.5 asked whether `digest_preview` should also send. **Locked: return-only.** A future `dry_run: false` parameter may be added without breaking this contract.
 
@@ -581,9 +581,9 @@ Response:
 
 **Error modes:** `agent_offline`, `agent_unavailable_capability` (Docker overlay read needs docker group), `probe_timeout`.
 
-**Freshness:** default `max_age_secs=3600` (du walks are expensive). `force_refresh=true` is *expensive* — kicks a 60s walk. If a walk is already running, response carries a `job_id` and the latest cached entry set, allowing the caller to poll later.
+**Freshness:** default `max_age_secs=3600` (du walks are expensive). `force_refresh=true` is *expensive*: kicks a 60s walk. If a walk is already running, response carries a `job_id` and the latest cached entry set, allowing the caller to poll later.
 
-**Locked ambiguity:** spec §13.1 left the per-user scoping question open. **Locked: scan every `/home/*` when agent runs as root, current user otherwise.** Operator can override via agent config.
+**Locked ambiguity:** spec §13.1 left the per-user scoping question open. **Locked: scan every `/home/*` when agent runs as root, current user otherwise.** Operator can override through agent config.
 
 **Cross-reference:** maps to `ProbeOutput::DiskBlackholes` in `docs/contracts/probe-trait.rs`.
 
@@ -1008,7 +1008,7 @@ Response:
 
 **Error modes:** `not_found` (unknown `rule_id`); `invalid_params`.
 
-**Freshness:** N/A — live SQLite read.
+**Freshness:** N/A, live SQLite read.
 
 ---
 
@@ -1198,7 +1198,7 @@ Response:
 
 **Source:** epic F §8.1.
 
-**Purpose:** Rank past incidents structurally similar to a seed (log id, time window, or freeform text). Returns deterministic ranked hits — no LLM synthesis on this action.
+**Purpose:** Rank past incidents structurally similar to a seed (log id, time window, or freeform text). Returns deterministic ranked hits, no LLM synthesis on this action.
 
 **Params:**
 
@@ -1406,7 +1406,7 @@ If no resolved priors exist:
 
 **Error modes:** `not_found`, `synthesis_unavailable`, `invalid_params`, `embed_pending`.
 
-**Freshness:** synthesis uses live LLM call; retrieval uses Qdrant. Resolution edits via `mark_incident_resolved` propagate within one re-embed cycle (typically ~minutes).
+**Freshness:** synthesis uses live LLM call; retrieval uses Qdrant. Resolution edits through `mark_incident_resolved` propagate within one re-embed cycle (typically ~minutes).
 
 ---
 
@@ -1448,7 +1448,7 @@ If no resolved priors exist:
 }
 ```
 
-**Example — mark resolved:**
+**Example, mark resolved:**
 
 ```json
 { "action": "mark_incident_resolved",
@@ -1465,7 +1465,7 @@ If no resolved priors exist:
               "reembed_queued": true } }
 ```
 
-**Example — reopen:**
+**Example, reopen:**
 
 ```json
 { "action": "mark_incident_resolved",
@@ -1483,7 +1483,7 @@ If no resolved priors exist:
 
 ---
 
-## 5. Modifications to Existing Actions
+## 5. Modifications to existing actions
 
 ### `status`
 
@@ -1552,17 +1552,17 @@ No API change. `correlate` transparently benefits from epic B's new structured c
 
 ---
 
-## 6. Versioning & Compatibility
+## 6. Versioning & compatibility
 
 - **Additive-only policy.** New optional params and new response fields may be added without bumping any version. Required params and existing enum members are immutable.
-- **No version bump required.** This contract assumes the MCP tool dispatch table grows by 15 entries; the JSON Schema for the `cortex` tool's `action` enum is extended to include all 15. No clients need to opt in — they simply gain new actions they may invoke.
+- **No version bump required.** This contract assumes the MCP tool dispatch table grows by 15 entries; the JSON Schema for the `cortex` tool's `action` enum is extended to include all 15. No clients need to opt in: they simply gain new actions they may call.
 - **Breaking changes** (e.g. renaming an action, removing a field) require coordinated updates to: the source spec, this contract, `src/mcp/schemas.rs`, and `docs/mcp/SCHEMA.md`. Such a change is reflected by extending the action's name (`mem_top` → `mem_top_v2`) and keeping the old action live for one release cycle.
 - **Enum extensions** (e.g. adding `locked` to `auth_outcome` per epic B §13.2) are additive but require client tolerance to unknown enum values; clients SHOULD treat unknown enum values as opaque strings rather than erroring.
-- **Capability handshake** (epic D §3) protects probe-backed actions from clients calling probes that aren't compiled into the agent; this is enforced server-side via `agent_unavailable_capability`.
+- **Capability handshake** (epic D §3) protects probe-backed actions from clients calling probes that aren't compiled into the agent; this is enforced server-side through `agent_unavailable_capability`.
 
 ---
 
-## 7. Cross-Contract Dependencies
+## 7. Cross-contract dependencies
 
 - `disk_usage`, `disk_blackholes`, `mem_top`, `service_health`, `dns_status`, `network_neigh`, `agent_status` consume `ProbeOutput::*` variants from `docs/contracts/probe-trait.rs`.
 - **Planned, not currently dispatched:** `alerts_active`, `alerts_ack`, `rules_list`, and `rules_fire_history` were specified against the `alert_state` design in `docs/contracts/db-additions.sql`, but current Cortex does not expose these MCP actions or parse operator-defined notification rules.

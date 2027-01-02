@@ -4,15 +4,15 @@ created: "2026-07-30"
 updated: "2026-07-30"
 ---
 
-# MCP Resources Reference -- cortex
+# MCP resources reference
 
 ## Overview
 
-MCP resources expose read-only data via URI-based access. Unlike tools, resources do not perform mutations -- they return the current state of a data source.
+MCP resources expose read-only data through URI-based access. Unlike tools, resources do not perform mutations -- they return the current state of a data source.
 
 ## Available resources
 
-cortex exposes one MCP resource:
+cortex offers one MCP resource:
 
 | URI | Description | MIME type |
 | --- | --- | --- |
