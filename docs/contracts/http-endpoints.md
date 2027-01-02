@@ -32,12 +32,12 @@ Cross-references:
 ## 2. Stability tiers
 
 Every route in §4 carries one of these tiers. The tier dictates how the route
-may evolve and what compatibility guarantee admins get.
+may evolve and what compatibility guarantee operators get.
 
 | Tier           | Guarantee                                                                                                                                                                                              |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `stable`       | Committed surface. Method+path is fixed for the major version. Renames or removals require a major version bump on the prefix (e.g. `/v1/logs` → `/v2/logs`) and an overlap window of ≥1 minor release. |
-| `experimental` | May change with one minor release of warning in `CHANGELOG.md`. Consumers should pin server version. Used for routes that exist for admin/diagnostic convenience.                                   |
+| `experimental` | May change with one minor release of warning in `CHANGELOG.md`. Consumers should pin server version. Used for routes that exist for operator/diagnostic convenience.                                   |
 | `internal`     | For `cortex`'s own components (agents, sibling services). External consumers MUST NOT depend on the shape. May change in any release with a CHANGELOG entry.                                       |
 | `deferred`     | Currently returns `404` but the path is **reserved**. Promise: `cortex` will never repurpose a `deferred` path for unrelated semantics. When the feature lands the route is promoted to `stable` or `experimental` without changing path. |
 
@@ -56,7 +56,7 @@ epic, post eng-review):
 | `Bearer`               | unset           | loopback      | `LoopbackDev`                                    | Unauthenticated: the loopback bind *is* the trust boundary. Scope checks are bypassed.                                                                               |
 | `Bearer`               | unset           | non-loopback  | **rejected at startup** (see §9)                 | n/a: process exits.                                                                                                                                                  |
 | any                    | any             | loopback      | `LoopbackDev` when `mcp.no_auth = true`           | Unauthenticated: local development only.                                                                                                                            |
-| any                    | any             | non-loopback  | `TrustedGatewayUnscoped` when `mcp.no_auth = true` and `mcp.trusted_gateway_no_auth = true` | Unauthenticated by cortex. The admin is asserting that an upstream gateway enforces access.                                                                    |
+| any                    | any             | non-loopback  | `TrustedGatewayUnscoped` when `mcp.no_auth = true` and `mcp.trusted_gateway_no_auth = true` | Unauthenticated by cortex. The operator is asserting that an upstream gateway enforces access.                                                                    |
 
 Notes:
 
@@ -131,7 +131,7 @@ Footnotes:
   (with `CORTEX_API_TOKEN` accepted as a deprecated alias). When unset
   the route is unauthenticated, but the non-loopback safety gate (§9)
   prevents that state from coexisting with a non-loopback bind without
-  the admin explicitly setting both no-auth gateway flags.
+  the operator explicitly setting both no-auth gateway flags.
 - **§** OAuth token/register payloads are small JSON envelopes; the 64 KiB
   MCP body cap applies (`/token` and `/register` are merged into the MCP
   router before the `RequestBodyLimitLayer`).
@@ -224,7 +224,7 @@ Three blocked combinations:
   : rejected because no auth is configured and the bind is publicly
    reachable.
 3. Either of the above can be overridden by `CORTEX_NO_AUTH=true` plus
-   `CORTEX_TRUSTED_GATEWAY_NO_AUTH=true`. The admin is asserting that
+   `CORTEX_TRUSTED_GATEWAY_NO_AUTH=true`. The operator is asserting that
    an upstream gateway (typically SWAG with Authelia) enforces access for all
    mounted routes.
 
@@ -275,21 +275,21 @@ non-loopback): see `agent-protocol.md` §2.
 
 ## 12. Surprise audit
 
-Notes for admins on auth requirements that may not be obvious from a
+Notes for operators on auth requirements that may not be obvious from a
 quick read:
 
 - `GET /mcp` and `DELETE /mcp` exist only because RMCP's stateless transport
   requires `405 Method Not Allowed`. **The 401-before-405 ordering is
-  intentional**: clients probing for the right HTTP verb without passwords or keys
+  intentional**: clients probing for the right HTTP verb without signing in
   must learn auth is required before they learn the verb is wrong.
 - `/v1/logs` accepts payloads even when `api_token` is unset, but the
   non-loopback safety gate (§9) makes that combination impossible on a
   public bind without both no-auth gateway flags. The combination
-  "unauthenticated `/v1/logs` on `0.0.0.0`" is therefore an explicit admin
+  "unauthenticated `/v1/logs` on `0.0.0.0`" is therefore an explicit operator
   choice, not an oversight.
 - `/api/*` uses a **separate** bearer token from `/mcp`. The `/api/*` gate
   is `CORTEX_API_TOKEN` (env var for `[api].api_token`), which is distinct
-  from `CORTEX_TOKEN` (the MCP + OTLP token). Admins setting up
+  from `CORTEX_TOKEN` (the MCP + OTLP token). Operators setting up
   monitoring against `/api/stats` must provision `CORTEX_API_TOKEN`; the
   MCP token alone is not enough. Both tokens pass through the same
   `AuthLayer` construction mechanism, but they are distinct secrets.

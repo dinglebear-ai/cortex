@@ -36,7 +36,7 @@ The table reflects the current struct in `src/db/models.rs` *plus* the four inde
 |---|---|---|---|
 | `timestamp` | `String` | no | ISO 8601 timestamp of the event. RFC syslog timestamp when available; Docker / OTLP / poller-provided otherwise. |
 | `received_at` | `INTEGER` (unix epoch millis, DB-only) | no | Server-side wall-clock when the row was accepted at the ingest path. **Not a field on `LogBatchEntry`**: populated by SQLite `DEFAULT (unixepoch('now','subsec') * 1000)` at insert time. Differs from `timestamp` (event-time, as claimed by the source). Used by `clock_skew` MCP action, RAG retrieval recency boost (Epic F), and Epic E windowed rules. Indexed for time-range queries. |
-| `hostname` | `String` | no | Sender-claimed hostname. Trust boundary: admins may forge this. For poller sources, the polled endpoint's host. |
+| `hostname` | `String` | no | Sender-claimed hostname. Trust boundary: operators may forge this. For poller sources, the polled endpoint's host. |
 | `facility` | `Option<String>` | yes | Syslog facility name (`kern`, `auth`, `daemon`, …). `None` for non-syslog sources unless the source synthesises one. |
 | `severity` | `String` | no | Canonical syslog severity (`emerg` / `alert` / `crit` / `err` / `warning` / `notice` / `info` / `debug`). Parsers MAY overwrite through `ParserOutput::severity`. |
 | `app_name` | `Option<String>` | yes | Syslog APP-NAME, Docker container's `app_name()`, or OTLP `service.name`. Lowercased and trimmed before storage. Primary dispatch key for parsers. |
@@ -85,7 +85,7 @@ The string form is opinionated. Every value MUST be parseable with `url::Url::pa
 
 | Scheme | Authority | Path | Used by |
 |---|---|---|---|
-| `udp://` | `<sender_ip>:<sender_port>` | empty | Syslog UDP listener. The ephemeral port is intentional: admins can correlate to specific sender sockets. |
+| `udp://` | `<sender_ip>:<sender_port>` | empty | Syslog UDP listener. The ephemeral port is intentional: operators can correlate to specific sender sockets. |
 | `tcp://` | `<sender_ip>:<sender_port>` | empty | Syslog TCP listener. Same rationale as `udp://`. |
 | `agent://` | `<host_id>` | empty | Per-host agent WS. `host_id` matches the agent's reported identity. |
 | `docker://` | `<docker_host>` | `/<container_name>/<stream>` where `stream ∈ {stdout, stderr}` | Docker stream ingester. |
@@ -113,7 +113,7 @@ Per-source dedup discriminator. The ingest path for the listed `source_kind` val
 | `unifi-api` | `(time_ms, _id)` | UniFi event `_id` | Cited from api-pollers spec |
 | `adguard-api` | `(time, client, question)` | AdGuard query record | Spec C pinned this |
 
-**Cross-source dedup is NOT performed.** If an admin runs BOTH rsyslog forwarding AND a `cortex agent` on the same host, the same log line will land twice. Deduplication is an ingest-source-internal property only.
+**Cross-source dedup is NOT performed.** If an operator runs BOTH rsyslog forwarding AND a `cortex agent` on the same host, the same log line will land twice. Deduplication is an ingest-source-internal property only.
 
 ---
 

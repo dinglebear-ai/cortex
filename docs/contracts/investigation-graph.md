@@ -147,7 +147,7 @@ hostname (`Nashost`) never matches the canonical instance key
 (`nashost/plex`): syslog senders should emit lowercase hostnames. Hostname
 case normalization at ingest is tracked separately.
 
-`user` is a human/identity principal (admin name, authenticated username),
+`user` is a human/identity principal (operator name, authenticated username),
 keyed `{hostname}:{username}`. `device` is a client endpoint (DNS client IP,
 MAC) distinct from a server `host`, keyed by the client identifier. Both are
 projected from identity-bearing log rows (AdGuard DNS clients, Authelia
@@ -764,4 +764,4 @@ Breaking changes require:
 2. changelog entry,
 3. update to this contract,
 4. tests covering old/new behavior or explicit rejection,
-5. admin-facing migration guidance when persisted data shape changes.
+5. operator-facing migration guidance when persisted data shape changes.

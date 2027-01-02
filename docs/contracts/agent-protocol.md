@@ -13,12 +13,12 @@ This document is the V1 wire contract derived from the agent-mode design spec at
 ## 2. Wire framing
 
 - **Transport.** RFC 6455 WebSocket. Production deployments use `wss://syslog.example.invalid/ws/agent` terminated by SWAG; loopback `ws://` is allowed only when `agent.allow_insecure = true`.
-- **Subprotocol.** Client offers `Sec-WebSocket-Protocol: cortex.v1`. Server confirms the same. Mismatched subprotocol to HTTP `400` and the upgrade is refused.
+- **Subprotocol.** Client offers `Sec-WebSocket-Protocol: cortex.v1`. Server confirms the same. A mismatched subprotocol gets HTTP `400` and the upgrade is refused.
 - **Encoding.** WebSocket **text** frames. Payload is UTF-8 JSON. Binary frames are reserved for a future compressed log-batch transport and MUST be rejected with close code `1003` in V1.
 - **Compression.** No frame-level or payload-level compression in V1 (no `permessage-deflate`, no zstd application-layer compression). Agents may advertise `compression: ["zstd"]` in `capabilities` but the V1 server ignores the hint.
 - **Framing rule.** Exactly **one JSON-RPC 2.0 message per WebSocket frame**. Top-level JSON arrays (JSON-RPC array batching) are rejected with `-32600 Invalid Request`. Batching is performed inside `logs.push.params.entries[]`.
 - **Frame size limit.** Maximum frame size is **1 MiB (1,048,576 bytes)**. Oversized frames close the connection with WS close code `1009 Message Too Big` and the server records `last_disconnect_reason = "1009 oversize"`. A pre-handshake byte cap of **1 KiB** applies as a connection-level byte counter before the `agent.hello` JSON frame is fully buffered: this limits unauthenticated bytes on the wire, not the serialized size of the `agent.hello` JSON payload itself (which may be larger once the `supported_probes` array is populated).
-- **Liveness.** WebSocket-level ping every 20 s, server-initiated. Three consecutive missed pongs to close `1011`.
+- **Liveness.** WebSocket-level ping every 20 s, server-initiated. Three consecutive missed pongs close the connection with `1011`.
 
 ## 3. Auth handshake
 
@@ -224,7 +224,7 @@ Example failure response:
 
 - **Direction:** client to server
 - **Kind:** notification (no `id`, no response)
-- **Purpose:** application-level liveness; updates `agents.last_seen` and offers buffer/push pressure
+- **Purpose:** application-level liveness; updates `agents.last_seen` and reports buffer/push pressure
 - **Errors:** none (notifications cannot produce a JSON-RPC error response). Malformed payloads are logged server-side and the frame is dropped; no error is returned.
 
 `params` schema:
@@ -604,7 +604,7 @@ See §4.6 for the example.
 - **Direction:** server to client
 - **Kind:** notification
 - **Purpose:** hot-reload `AgentConfig` (probe schedules, log sources, batch sizes, heartbeat cadence)
-- **Errors:** none on the wire; the agent diffs and applies. Malformed payload to agent logs locally and ignores.
+- **Errors:** none on the wire; the agent diffs and applies. If the payload is malformed, the agent logs it locally and ignores it.
 
 `params` schema:
 

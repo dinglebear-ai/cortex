@@ -48,8 +48,7 @@ kinds, redaction annotations, and parse warnings over a durable ascending
 `logs.id` cursor. Polls are bounded to 200 events and 256 KiB with an explicit
 2-second retry hint. Native log and session streams use principal- and
 filter-bound durable row-ID cursors, `Last-Event-ID` resume, typed retention
-gap/expiry/overload termination, and bounded replay batches;
-durable resumable SSE is owned by the separate streaming delivery slice.
+gap/expiry/overload termination, and bounded replay batches.
 
 ## MCP tools
 
@@ -128,7 +127,7 @@ Most MCP actions are read-only. `ack_error`, `unack_error`, `file_tails`,
 `cortex:admin`. Artifact-evidence writes append only bounded source-attributed
 evidence through the canonical log transaction path; they do not grant artifact,
 license, publication, policy, or deployment authority. `llm_invocations` is
-read-only but admin-scoped because it offers operational kill-switch/circuit-breaker
+read-only but admin-scoped because it shows operational kill-switch/circuit-breaker
 state, not log content.
 
 ## Direct CLI commands

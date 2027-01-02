@@ -350,7 +350,7 @@ Planned admin-only routes:
 
 Request bodies reject unknown fields. Reconcile requires exactly one target: a `repository_id`, or `all: true`; both, neither, and `all: false` are invalid. Backfill supports source and cursor range, and when both bounds are present their decimal values must satisfy `from_id <= until_id`. Both operations are single-flight per operation class and audit caller/action/result.
 
-Backfill creation returns a job ID. Status offers `accepted | running | cancel_requested | cancelled | completed | failed`, processed and optional total counts, timestamps, a safe failure message, and restart lineage. Cancellation is cooperative and observable: DELETE returns the updated job and status remains `cancel_requested` until the worker checkpoints and reaches `cancelled`. Restart is permitted only for failed or cancelled jobs and creates a new job with the same bounded request.
+Backfill creation returns a job ID. Status shows `accepted | running | cancel_requested | cancelled | completed | failed`, processed and optional total counts, timestamps, a safe failure message, and restart lineage. Cancellation is cooperative and observable: DELETE returns the updated job and status remains `cancel_requested` until the worker checkpoints and reaches `cancelled`. Restart is permitted only for failed or cancelled jobs and creates a new job with the same bounded request.
 
 ## 8. Error envelope
 

@@ -183,7 +183,7 @@ sample lines:
 
 ## 4. Embedding rules
 
-1. **Only the rendered card text is embedded.** Payload metadata (§5) lives on the Qdrant point separately; it is *not* concatenated into the card. The card must be self-enough as English-ish prose for the embedder, and the payload must be self-enough as structured metadata for client-side filtering.
+1. **Only the rendered card text is embedded.** Payload metadata (§5) lives on the Qdrant point separately; it is *not* concatenated into the card. The card must be self-sufficient as English-ish prose for the embedder, and the payload must be self-sufficient as structured metadata for client-side filtering.
 
 2. **Scrubbing.** `{{ sample_lines }}` and `{{ structured_fields }}` MUST pass through `scrub_ai_message` from `src/syslog/enrichment.rs` *plus* the per-source structured-field allowlist before reaching the template. The allowlist is owned by each Epic B source module, example:
    - `kernel.oom`: `oom_victim_comm`, `oom_victim_pid`, `oom_killer_score`, `mem_total_kb`, `mem_free_kb`, `cgroup`, `container_name`

@@ -88,13 +88,13 @@ enrichment-framework spec §13 open question 2) requires:
 **`auth_outcome` does NOT map onto severity.** A `success` event is
 typically `info`, a `failure` is `notice` or `warning`, a `denied` is
 `warning`, and a `challenge` is `info`, but these are conventions of
-the parsing source, not a normative mapping. In the planned admin-defined rule design, authors who care about both would filter on both: `field_eq = { auth_outcome = "failure" }` and `severity_min = "warn"`. Current built-in evaluators do not consume that configurable rule syntax.
+the parsing source, not a normative mapping. In the planned operator-defined rule design, authors who care about both would filter on both: `field_eq = { auth_outcome = "failure" }` and `severity_min = "warn"`. Current built-in evaluators do not consume that configurable rule syntax.
 
 ---
 
 ## 3. Planned alert tiers (3 values)
 
-This UX-oriented classification belongs to the **planned admin-defined rule/digest design**. Current Cortex notifications use built-in evaluators and persist concrete severity strings such as `critical`, `warning`, `notice`, and `info`; they do not parse the configurable tier field below. The forward-looking tier vocabulary remains defined by `docs/contracts/notification-rules.schema.json::$defs.severityTier`.
+This UX-oriented classification belongs to the **planned operator-defined rule/digest design**. Current Cortex notifications use built-in evaluators and persist concrete severity strings such as `critical`, `warning`, `notice`, and `info`; they do not parse the configurable tier field below. The forward-looking tier vocabulary remains defined by `docs/contracts/notification-rules.schema.json::$defs.severityTier`.
 
 | Tier | Push behaviour | Dedup behaviour | Quiet hours? | Repeat? |
 |---|---|---|---|---|
@@ -120,7 +120,7 @@ ship. Don't.
 
 ## 4. Planned normative `syslog_severity → alert_tier` mapping function
 
-This is the canonical mapping for the planned admin-defined rule/digest contract. Current built-in evaluators use concrete severity strings directly. Intended future consumers are:
+This is the canonical mapping for the planned operator-defined rule/digest contract. Current built-in evaluators use concrete severity strings directly. Intended future consumers are:
 
 - the planned rule evaluator when a rule has `severity_min`;
 - the unimplemented `alerts_active` MCP action when called with `severity_min`;
@@ -229,7 +229,7 @@ Why we don't collapse to one or two:
 |---|---|
 | **Syslog severities (8)** | A fixed UNIX standard. Routers, switches, embedded gear, and every userspace daemon on Earth emit syslog severities. Redefining or collapsing them would lose information at ingest. Preserve them on the row as-is. |
 | **`auth_outcome` (4)** | A domain-specific enum that is orthogonal to severity. A `success` is `info`, a `failure` is `notice`/`warning`, a `denied` could be either: the dimension is "what happened to the auth attempt," not "how alarming was it." Folding it into severity would lose the auth/non-auth distinction that powers brute-force detection rules. |
-| **Alert tiers (3)** | A UX concept. Admins care about three buckets: "I'll read it tomorrow" (info), "I'll deal with it before the day ends" (warn), and "wake me up" (critical). 8 syslog severities is too many for a phone notification UI; 4 auth_outcomes is orthogonal to alerting. The 3-bucket distillation is what notification rules and quiet-hours logic operate on. |
+| **Alert tiers (3)** | A UX concept. Operators care about three buckets: "I'll read it tomorrow" (info), "I'll deal with it before the day ends" (warn), and "wake me up" (critical). 8 syslog severities is too many for a phone notification UI; 4 auth_outcomes is orthogonal to alerting. The 3-bucket distillation is what notification rules and quiet-hours logic operate on. |
 
 The three vocabularies meet at exactly one point: `severity_min` on a
 rule matcher converts an alert-tier value into a set of syslog

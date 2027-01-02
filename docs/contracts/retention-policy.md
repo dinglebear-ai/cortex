@@ -60,7 +60,7 @@ The guardrail can override the time-based exemption for high-severity rows
 | AdGuard tag retention (hardcoded) | **7 days** | `src/runtime.rs::ADGUARD_RETENTION_DAYS` |
 
 The 90-day default reflects current production reality (the 4.9M-row prod
-box). Admins who run on smaller hosts will commonly set
+box). Operators who run on smaller hosts will commonly set
 `CORTEX_RETENTION_DAYS=30` or lower.
 
 ---
@@ -172,7 +172,7 @@ Validation rules (enforced at config load, `validate_storage_config`):
   lock for seconds at a time).
 
 **Interaction with time-based retention:** time-based retention is the
-preferred normal path. Once the disk-budget guardrail kicks in, the admin
+preferred normal path. Once the disk-budget guardrail kicks in, the operator
 is by definition over-provisioned for their disk: the recommended response
 is to (a) reduce `CORTEX_RETENTION_DAYS`, or (b) raise `max_db_size_mb`
 on a host with more disk. The guardrail is meant as a backstop, not the
@@ -202,11 +202,11 @@ exception, per the deployment audit. The cap is load-bearing.
 quick hardcode pending a "per-app retention" feature that never landed.
 Promoting to `[storage].adguard_retention_days` is filed as an **open
 question** for V1.1 (see §7): it is a small change but the existing
-hardcode is well-understood and admins can override through the open path
+hardcode is well-understood and operators can override through the open path
 (disable the AdGuard parser to drop the tag entirely, or lower
 `retention_days` globally if their entire corpus fits).
 
-**Discoverability hazard:** an admin reading `[storage]` config sees
+**Discoverability hazard:** an operator reading `[storage]` config sees
 `retention_days = 90` and may believe AdGuard logs are kept for 90 days.
 They are not. This document is the discovery mechanism; the in-code comment
 at `src/runtime.rs:55–59` is the secondary mechanism.
@@ -266,7 +266,7 @@ when a new column is added.**
 - Epic D (probes), Epic E (alerts), Epic F (incidents) introduce new
   tables: there is no "old data to backfill" by definition. Forward-only.
 
-If a backfill is needed it is **its own subcommand**, run on admin
+If a backfill is needed it is **its own subcommand**, run on operator
 intent, NOT a side effect of the maintenance loop. The maintenance loop
 deletes; it does not transform.
 
@@ -292,7 +292,7 @@ disk-budget guardrails:
                   └──────────────────────────┘
 ```
 
-**Defaults imply ~1 GiB hot DB, 512 MiB free disk headroom.** Admins on
+**Defaults imply ~1 GiB hot DB, 512 MiB free disk headroom.** Operators on
 larger hosts should bump `max_db_size_mb` and `min_free_disk_mb` together
 (disabling either by setting to 0 also requires zeroing its `recovery_*`
 counterpart, per the validation rules in §5).
@@ -304,7 +304,7 @@ emergency brake, not a normal mechanism.
 
 ---
 
-## 10. Admin levers
+## 10. Operator levers
 
 ### Reduce overall retention to N days
 
@@ -336,14 +336,14 @@ guardrails the DB will grow without bound.
 ### Trigger a manual prune
 
 There is no `cortex maintain prune` CLI command in V1. Retention runs
-automatically on its hourly tick. The admin levers are:
+automatically on its hourly tick. The operator levers are:
 
 - **Reduce `CORTEX_RETENTION_DAYS`** and restart: the next hourly
   tick will prune according to the new value.
 - **Reduce `storage.max_db_size_mb`**: the storage guardrail task will
   evict oldest rows until the budget is satisfied within one 60-second tick.
 - **AdGuard tag retention** is hardcoded at 7 days (see §6); there is no
-  admin CLI to force an immediate AdGuard prune.
+  operator CLI to force an immediate AdGuard prune.
 
 MCP offers only `stats` (read-only) for the storage budget state: destructive
 operations are not accessible from the MCP tool surface.
@@ -353,7 +353,7 @@ operations are not accessible from the MCP tool surface.
 ## 11. Anti-policies (deliberately NOT supported)
 
 - **Per-host retention overrides.** All hosts share `retention_days`. No
-  `retention_days = { host="jenny" days=7 }` config. Reason: the admin
+  `retention_days = { host="jenny" days=7 }` config. Reason: the operator
   has not asked for it; adding per-host knobs explodes the validation
   surface and the cost-of-a-mistake (a typo silently keeping/deleting more
   than intended). If you need per-host retention, run two cortex
@@ -368,7 +368,7 @@ operations are not accessible from the MCP tool surface.
   upstream if needed.
 - **Backup-aware retention.** The retention task does not coordinate with
   backups. If backups run mid-prune, they capture a consistent point-in-time
-  but possibly mid-prune-cycle snapshot: admins should run
+  but possibly mid-prune-cycle snapshot: operators should run
   `cortex maintain prune` to a stable state before snapshotting if a
   bit-for-bit minimum is desired.
 - **Per-tag retention beyond `adguard-*`.** The infrastructure for per-tag

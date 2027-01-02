@@ -55,7 +55,7 @@ When an MCP action dispatches to a per-host agent through the agent protocol, th
 | -32600 | InvalidRequest | `invalid_params` | "Agent rejected request: <detail>" | Server-side bug in our RPC; logs at error level |
 | -32601 | MethodNotFound | `internal` | "Agent does not support method <m>" | Indicates protocol-version drift |
 | -32602 | InvalidParams | `invalid_params` | "Invalid probe parameters: <detail>" | Pass through param validation issues |
-| -32000 | AuthFailed | `internal` | "Agent authentication state invalid" | Admin visibility: agent will reconnect |
+| -32000 | AuthFailed | `internal` | "Agent authentication state invalid" | Operator visibility: agent will reconnect |
 | -32004 | UnknownHost | `not_found` | "Host <host_id> not found" | When MCP caller specifies a host_id that has no agents row |
 | -32005 | TokenRotationRequired | `internal` | "Agent token rotation in progress" | Transient; retry after agent reconnects |
 | -32010 | ProbeUnavailable | `agent_unavailable_capability` | "Agent does not advertise probe <name>" | Capability mismatch |
@@ -292,7 +292,7 @@ Response:
 
 **Source:** epic E §12.
 
-**Purpose:** List all currently unacked alerts (`alert_state` rows where `ack_at IS NULL`). Used by both the digest and the admin's "what's broken right now?" lookup.
+**Purpose:** List all currently unacked alerts (`alert_state` rows where `ack_at IS NULL`). Used by both the digest and the operator's "what's broken right now?" lookup.
 
 **Params:**
 
@@ -583,7 +583,7 @@ Response:
 
 **Freshness:** default `max_age_secs=3600` (du walks are expensive). `force_refresh=true` is *expensive*: kicks a 60s walk. If a walk is already running, response carries a `job_id` and the latest cached entry set, allowing the caller to poll later.
 
-**Locked ambiguity:** spec §13.1 left the per-user scoping question open. **Locked: scan every `/home/*` when agent runs as root, current user otherwise.** Admin can override through agent config.
+**Locked ambiguity:** spec §13.1 left the per-user scoping question open. **Locked: scan every `/home/*` when agent runs as root, current user otherwise.** Operator can override through agent config.
 
 **Cross-reference:** maps to `ProbeOutput::DiskBlackholes` in `docs/contracts/probe-trait.rs`.
 
@@ -1414,7 +1414,7 @@ If no resolved priors exist:
 
 **Source:** epic F §8.4 (and §13.2 freshness note). Resolves audit bead `cortex-q22k` by promoting the spec-body reference into a first-class action.
 
-**Purpose:** Admin (or an AI agent on the admin's behalf) marks an incident as fixed and optionally pins the AI session where the fix happened. Updates the `incidents` row (`resolution_session_id`, `resolution_notes`, `resolution_present = 1`), then enqueues a re-embed of the incident card so the new resolution boost (epic F §7.4) takes effect on future retrieval.
+**Purpose:** Operator (or an AI agent on the operator's behalf) marks an incident as fixed and optionally pins the AI session where the fix happened. Updates the `incidents` row (`resolution_session_id`, `resolution_notes`, `resolution_present = 1`), then enqueues a re-embed of the incident card so the new resolution boost (epic F §7.4) takes effect on future retrieval.
 
 **Params:**
 
@@ -1565,7 +1565,7 @@ No API change. `correlate` transparently benefits from epic B's new structured c
 ## 7. Cross-contract dependencies
 
 - `disk_usage`, `disk_blackholes`, `mem_top`, `service_health`, `dns_status`, `network_neigh`, `agent_status` consume `ProbeOutput::*` variants from `docs/contracts/probe-trait.rs`.
-- **Planned, not currently dispatched:** `alerts_active`, `alerts_ack`, `rules_list`, and `rules_fire_history` were specified against the `alert_state` design in `docs/contracts/db-additions.sql`, but current Cortex does not expose these MCP actions or parse admin-defined notification rules.
+- **Planned, not currently dispatched:** `alerts_active`, `alerts_ack`, `rules_list`, and `rules_fire_history` were specified against the `alert_state` design in `docs/contracts/db-additions.sql`, but current Cortex does not expose these MCP actions or parse operator-defined notification rules.
 - `similar_incidents`, `ask_history`, `suggest_fix` consume the `incidents` table and the `IncidentCard` template defined in `docs/contracts/incident-card.md` and `docs/contracts/db-additions.sql`.
 - `search`'s four new filters consume the `http_status`, `auth_outcome`, `dns_blocked`, `event_action` columns defined by epic B migration 10 (`docs/superpowers/specs/2026-05-16-enrichment-framework-design.md` §5).
 - `status.pollers` block consumes the `poller_checkpoints` table defined in epic C §4.

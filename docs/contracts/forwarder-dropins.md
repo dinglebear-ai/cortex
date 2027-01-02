@@ -8,7 +8,7 @@ updated: 2026-07-30
 
 ## 1. Purpose & status
 
-This document is the canonical admin runbook for **getting logs into
+This document is the canonical operator runbook for **getting logs into
 `cortex`**. It is normative for every onboarded host: every host MUST be
 reachable through exactly one of the templates in §6, and the agent enrollment
 flow in §8 is the authoritative UX for the WebSocket agent (Epic A,
@@ -241,7 +241,7 @@ cortex agent issue --host="$DEV_HOST"
 ```
 
 Token is one-time. The DB row in `agents` has the **hashed** token; the
-plaintext only exists in the admin's clipboard.
+plaintext only exists in the operator's clipboard.
 
 ### Step 2: target host: install the agent binary
 

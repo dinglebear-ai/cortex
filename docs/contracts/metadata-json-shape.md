@@ -395,7 +395,7 @@ Step (3) ran the `sshd` parser (if one exists) and wrote `parser.*`.
 | **Adding a leaf within an existing namespace** | Additive. Existing rules ignore new leaves; new rules can address them. Bump the parser's `parser.version` int (Epic B §7) so consumers can tell when a leaf became available. | None: old data lacks the leaf, rules referencing it evaluate false (§6.4). |
 | **Renaming a top-level namespace** | **Breaking.** Rules referencing the old name silently turn always-false. | Major version bump on the contract. Coordinated rename of writer + every rule. |
 | **Renaming a leaf within a namespace** | **Breaking** in effect. Bump the owning parser's `parser.version` AND emit a deprecation in CHANGELOG.md. The dispatcher MAY write both old and new names during a transition period (typically one minor release). |
-| **Changing a leaf's type** (string → integer, etc.) | **Breaking.** Rules using `field_eq` with the old-type expected value evaluate false against new rows. Bump `parser.version` and update any admin-facing example rules. |
+| **Changing a leaf's type** (string → integer, etc.) | **Breaking.** Rules using `field_eq` with the old-type expected value evaluate false against new rows. Bump `parser.version` and update any operator-facing example rules. |
 
 ---
 
@@ -463,7 +463,7 @@ the CEF `UNIFIdeviceName` gotcha). Receiver enrichment therefore scopes the
 merge: only the `agent_docker` object is taken from the payload, existing
 `metadata_json` keys (including a pre-existing `agent_docker`) are never
 overwritten, and `source_kind` is set from the receiver constant, not the
-payload. Admins MUST configure `agent_docker_source_prefixes`
+payload. Operators MUST configure `agent_docker_source_prefixes`
 (`CORTEX_AGENT_DOCKER_SOURCE_PREFIXES`, comma-separated) with the hosts
 running the cortex agent. The gate is **fail-closed**: an empty list
 rejects the marker from every sender, so no `agent_docker` object is

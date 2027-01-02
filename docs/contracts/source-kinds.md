@@ -134,7 +134,7 @@ The authority portion of `agent://` is the agent's **`host_id`**: the
 UUIDv4 the agent generates on first run and persists to
 `/var/lib/syslog-agent/host_id` (per agent-mode spec §5 / §6.2). It is
 **not** the same as the `hostname` field on the `logs` row; the hostname
-is admin-visible and can change without re-registration, the `host_id`
+is operator-visible and can change without re-registration, the `host_id`
 cannot.
 
 ### `unifi-api` site-id path
@@ -169,7 +169,7 @@ scheme reconstruction):
 1. **Parser dispatch** (enrichment-framework spec §4, lines 124–138).
    The dispatcher branches on `source_kind` first:
    - `docker-stream` → parser chosen by container_name → app_name →
-     compose_service (Docker is authoritative; admins rename
+     compose_service (Docker is authoritative; operators rename
      containers).
    - `docker-event` → always the `docker-event` parser.
    - `syslog-udp` / `syslog-tcp` → `app_name` exact match,
@@ -296,7 +296,7 @@ Cross-checked against:
 - parser-trait.rs `SourceKind` enum: 7 variants covered after the
   required `Syslog → SyslogUdp/SyslogTcp` split.
 - notification-rules.schema.json: rules match on `source_kind` through
-  `field_eq` / `field_in`; the admin-side value set is what this
+  `field_eq` / `field_in`; the operator-side value set is what this
   contract defines.
 - mcp-actions.md: no direct `source_kind` enumeration; filters flow
   through `field_eq` like any other field.
@@ -333,7 +333,7 @@ identity). Mitigations in receiver enrichment
   overwrites keys already present in `metadata_json`, and
   `metadata_json.source_kind` is set from the receiver's constant, never
   from the payload.
-- Admins MUST set `agent_docker_source_prefixes` (config.toml
+- Operators MUST set `agent_docker_source_prefixes` (config.toml
   `[enrichment]`, env `CORTEX_AGENT_DOCKER_SOURCE_PREFIXES`, comma-separated
   exact IPs or `10.0.0.`-style subnet prefixes) to the hosts that actually
   run the cortex agent. **The gate is fail-closed:** when the list is empty

@@ -10,7 +10,7 @@ updated: 2026-09-10
 
 Contract derived from `src/config.rs` (`storage.db_path`, `mcp.auth.sqlite_path`, `mcp.auth.key_path` and their resolution rules), `src/runtime.rs::build_auth_policy` + `enforce_restrictive_permissions` (file-mode enforcement for the auth files), `docker-compose.yml` (UID/GID + bind-mount), `Dockerfile` (container UID), and the agent design spec at `docs/superpowers/specs/2026-05-16-agent-mode-design.md` (agent-side files).
 
-Goal: an admin should be able to back up, restore, move, audit secrets, and reason about filesystem permissions for `cortex` without surprise. Companion contracts: `docs/contracts/config-schema.md` (the knobs that name these files), `docs/contracts/runtime-lifecycle.md` (when files are opened, closed, and what crash safety guarantees apply).
+Goal: the person who runs Cortex should be able to back up, restore, move, audit secrets, and reason about filesystem permissions for `cortex` without surprise. Companion contracts: `docs/contracts/config-schema.md` (the knobs that name these files), `docs/contracts/runtime-lifecycle.md` (when files are opened, closed, and what crash safety guarantees apply).
 
 ## 2. Logical layout
 
@@ -45,7 +45,7 @@ These are agent-side files; the server data dir does **not** contain them.
 
 | Path | Owner | Required mode | Required UID | Sensitivity | Notes |
 |---|---|---|---|---|---|
-| `<DATA_DIR>/` | server | `0700` (recommended) or `0755` | `${CORTEX_UID}:${CORTEX_GID}` (default `1000:1000`) | mixed (contains secrets) | Created by the admin before container start. |
+| `<DATA_DIR>/` | server | `0700` (recommended) or `0755` | `${CORTEX_UID}:${CORTEX_GID}` (default `1000:1000`) | mixed (contains secrets) | Created by the person who runs Cortex, before container start. |
 | `<DATA_DIR>/cortex.db` | SQLite through SQLx | `0600` (recommended); writable by runtime UID | runtime UID | **non-secret** under the V1 threat model: message text and ingest metadata only | No application-level encryption. Treat as confidential if your logs contain credentials (use `[enrichment].scrub_prompts` for AI-source records). |
 | `<DATA_DIR>/cortex.db-wal` | SQLite | inherited from `cortex.db` | runtime UID | transient | Created on first WAL transaction. Auto-rebuilt if deleted while server is stopped. |
 | `<DATA_DIR>/cortex.db-shm` | SQLite | inherited | runtime UID | transient | Memory-mapped; never grows large. |
@@ -53,8 +53,8 @@ These are agent-side files; the server data dir does **not** contain them.
 | `<DATA_DIR>/auth.db-wal`, `auth.db-shm` | lab-auth | inherited | runtime UID | **SECRET (transient)** | Same as syslog WAL/SHM. |
 | `<DATA_DIR>/auth-jwt.pem` | lab-auth | **`0600` enforced** | runtime UID | **SECRET: most sensitive file** | JWT signing private key. Losing this invalidates all issued tokens. Compromising this lets an attacker forge tokens. |
 | `<DATA_DIR>/integration-credential.key` | server (`src/api/credential_generation.rs`) | **`0600` enforced** (created `0600`; tightened on load) | runtime UID | **SECRET** | 32 random bytes (hex). Keys the HMAC-SHA256 that publishes `auth.credential_generation` in the integration profile, so the API token cannot be brute-forced from the published value without this server-held key. Created on first start with `CORTEX_API_TOKEN` set; symlinks refused; an unreadable, corrupt, or non-regular file fails startup instead of regenerating. Back it up with `cortex.db` (`scripts/backup.sh` does). Upgrade note: the first start of a release with the keyed format publishes a new `auth.credential_generation` even though `CORTEX_API_TOKEN` is unchanged, so every pinned integration must re-trust Cortex once. |
-| `~/.cortex/.env` (on the admin account, not under DATA_DIR) | `cortex setup` | `0600` written by setup | admin user | **SECRET** (contains tokens, OAuth secret) | Read by `src/config.rs::load_setup_env_file`. Refused if it is a symlink. |
-| `~/.cortex/config.toml` | admin-edited | `0600` recommended | admin user | mixed | Layered before env per config-schema §2. |
+| `~/.cortex/.env` (in the home folder of the user who runs Cortex, not under DATA_DIR) | `cortex setup` | `0600` written by setup | the user who runs Cortex | **SECRET** (contains tokens, OAuth secret) | Read by `src/config.rs::load_setup_env_file`. Refused if it is a symlink. |
+| `~/.cortex/config.toml` | edited by hand | `0600` recommended | the user who runs Cortex | mixed | Layered before env per config-schema §2. |
 | Agent host: `~/.config/cortex/agent-token` | agent binary | **`0600`** | agent UID | **SECRET** | Long-lived bearer-equivalent. Replace immediately after `cortex agent rotate`. |
 | Agent host: `~/.local/state/cortex/agent-buffer.redb` | agent binary | `0600` recommended | agent UID | **possibly SECRET** (cached log lines) | Bounded local replay buffer; size-capped by agent config. |
 
@@ -62,7 +62,7 @@ These are agent-side files; the server data dir does **not** contain them.
 
 - `storage.db_path` is honored verbatim if absolute; the env-set parent must exist (validated at startup).
 - `mcp.auth.sqlite_path` and `mcp.auth.key_path` are joined to `<DATA_DIR>` when relative. The defaults are relative (`auth.db`, `auth-jwt.pem`) so the single-mount property holds out of the box.
-- Setting an absolute `key_path` (e.g. on a separate volume mounted only with `ro`+`exec`) is supported. Admins wanting key-on-different-disk should set it absolute and ensure the new parent is writable at startup (lab-auth needs to (re)create the file if missing).
+- Setting an absolute `key_path` (e.g. on a separate volume mounted only with `ro`+`exec`) is supported. Operators wanting key-on-different-disk should set it absolute and ensure the new parent is writable at startup (lab-auth needs to (re)create the file if missing).
 
 ## 4. UID / GID rules
 
@@ -80,11 +80,11 @@ Pulled from `docker-compose.yml` and the `Dockerfile`.
   sudo chown -R 1000:1000 ./data
   sudo chmod 0700 ./data
   ```
-- **Bare-metal systemd deployments** (`use_docker = false`): the systemd unit runs as the admin user; `<DATA_DIR>` is typically `$XDG_DATA_HOME/cortex` and is already owned by that UID, so the WSL gotcha does not apply.
+- **Bare-metal systemd deployments** (`use_docker = false`): the systemd unit runs as the user who runs Cortex; `<DATA_DIR>` is typically `$XDG_DATA_HOME/cortex` and is already owned by that UID, so the WSL gotcha does not apply.
 
 ## 5. Backup procedure (normative)
 
-The data dir is the entire stateful surface. Backing it up is necessary and enough; there is nothing else to capture.
+The data dir is the entire stateful surface. Backing it up is necessary and sufficient; there is nothing else to capture.
 
 ### Online (server running)
 
@@ -190,5 +190,5 @@ There is no explicit cap on `auth.db` size: it stays small (sessions only) and i
 ## 10. Unresolved questions
 
 - **`auth.db` retention.** lab-auth currently retains expired session rows; the V1 storage budget task does not touch `auth.db`. At homelab scale this never matters; at scale the file may grow unbounded over years. Manual purge through `sqlite3 auth.db "DELETE FROM sessions WHERE expires_at < strftime('%s','now')-86400"` is the workaround until lab-auth adds a retention task.
-- **Encryption-at-rest.** V1 has none. Admins handling logs that contain sensitive data should rely on filesystem-level encryption (LUKS / ZFS native encryption) or the `[enrichment].scrub_prompts` knob for AI-source content.
+- **Encryption-at-rest.** V1 has none. Operators handling logs that contain sensitive data should rely on filesystem-level encryption (LUKS / ZFS native encryption) or the `[enrichment].scrub_prompts` knob for AI-source content.
 - **No checksum/manifest file.** There is no `.manifest` describing expected file modes for `cortex dr` to audit against. Adding one (similar to systemd-tmpfiles) is deferred, for now, `enforce_restrictive_permissions` is the only programmatic mode-tightening step, and it runs on every startup for `auth.db` and `auth-jwt.pem` only.

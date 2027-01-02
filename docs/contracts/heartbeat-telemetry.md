@@ -57,7 +57,7 @@ The route follows the OTLP trust model:
   token.
 - When no token is configured, loopback-only development MAY be unauthenticated.
 - Non-loopback unauthenticated exposure MUST be rejected at startup unless the
-  admin explicitly enables no-auth mode.
+  operator explicitly enables no-auth mode.
 - OAuth JWT support is not required for v1 heartbeat ingest.
 
 The route MUST NOT accept tokens in query parameters.

@@ -56,7 +56,7 @@ Every workflow has an independent `always()` janitor before artifact upload.
 The janitor reconciles only exact identities under the current lease/provider;
 it never deletes by a broad name or label query. A normal cancellation runs the
 job's `always()` reconciliation. A hard runner eviction can make its local lease
-directory unavailable and therefore requires admin cleanup on the same
+directory unavailable and therefore requires manual cleanup on the same
 provider using retained runner diagnostics; it is not claimed as automatically
 recoverable by a later GitHub-hosted runner.
 

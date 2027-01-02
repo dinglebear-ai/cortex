@@ -8,9 +8,9 @@ updated: 2026-07-30
 
 ## 1. Purpose & status
 
-Contract derived from `src/config.rs` (the source-of-truth `Config`/`ConfigSchema` types and their `load` / `validate_*` functions). It also consolidates plugin-exposed knobs from `plugins/install-cortex/.claude-plugin/plugin.json::userConfig` and pins the admin-visible TOML schema currently scattered across `docs/CONFIG.md` and `docs/SETUP.md`.
+Contract derived from `src/config.rs` (the source-of-truth `Config`/`ConfigSchema` types and their `load` / `validate_*` functions). It also consolidates plugin-exposed knobs from `plugins/install-cortex/.claude-plugin/plugin.json::userConfig` and pins the operator-visible TOML schema currently scattered across `docs/CONFIG.md` and `docs/SETUP.md`.
 
-This document is normative for every config knob the V1 server respects. Any change to a TOML key name, env var, default, or validation rule MUST be made in `src/config.rs` first; this contract is then re-derived. Specs that add new config blocks (`docs/superpowers/specs/2026-05-16-agent-mode-design.md`, `…-api-pollers-design.md`, `…-digest-notifications-design.md`, `…-probe-registry-design.md`, `…-rag-incidents-design.md`) are pinned in §5 as **planned** rows: none of these blocks are honored by the V1 loader yet. Unknown top-level keys in `config.toml` are silently ignored (the `Config` struct uses `#[serde(default)]` without `deny_unknown_fields`), so admins can include planned blocks for forward compatibility without causing startup errors. They are listed here so admins can write forward-compatible configs.
+This document is normative for every config knob the V1 server respects. Any change to a TOML key name, env var, default, or validation rule MUST be made in `src/config.rs` first; this contract is then re-derived. Specs that add new config blocks (`docs/superpowers/specs/2026-05-16-agent-mode-design.md`, `…-api-pollers-design.md`, `…-digest-notifications-design.md`, `…-probe-registry-design.md`, `…-rag-incidents-design.md`) are pinned in §5 as **planned** rows: none of these blocks are honored by the V1 loader yet. Unknown top-level keys in `config.toml` are silently ignored (the `Config` struct uses `#[serde(default)]` without `deny_unknown_fields`), so operators can include planned blocks for forward compatibility without causing startup errors. They are listed here so operators can write forward-compatible configs.
 
 Companion contracts: `docs/contracts/runtime-lifecycle.md` (process behavior), `docs/contracts/data-layout.md` (filesystem layout for the values referenced here).
 
@@ -90,7 +90,7 @@ For every row in §4:
 | `no_auth` | `NO_AUTH` or `CORTEX_NO_AUTH` | bool | `false` | public | restart-only | see §6 | `no_auth` | Disables service-local MCP auth; non-loopback binds also require `trusted_gateway_no_auth` |
 | `trusted_gateway_no_auth` | `CORTEX_TRUSTED_GATEWAY_NO_AUTH` | bool | `false` | public | restart-only | see §6 | none | Allows `no_auth` on non-loopback binds only when an upstream gateway enforces auth |
 | `api_token` | `CORTEX_TOKEN` (preferred), `CORTEX_API_TOKEN` (deprecated) | string | `None` | **secret** | restart-only | non-empty if set | `api_token` | Static Bearer token for MCP and all OTLP HTTP/protobuf signals; deprecated env var logs a warning |
-| `allowed_hosts` | `CORTEX_ALLOWED_HOSTS` | csv list | `[]` | public | restart-only | none | none | Extra Host headers RMCP accepts. Compose prepends `cortex,cortex:3100` and appends this admin value. |
+| `allowed_hosts` | `CORTEX_ALLOWED_HOSTS` | csv list | `[]` | public | restart-only | none | none | Extra Host headers RMCP accepts. Compose prepends `cortex,cortex:3100` and appends this operator value. |
 | `allowed_origins` | `CORTEX_ALLOWED_ORIGINS` | csv list | `[]` | public | restart-only | none | none | Extra browser Origins |
 
 ### `[mcp.auth]`: OAuth / JWT policy
@@ -215,7 +215,7 @@ All fields are `restart-only`. Environment values take precedence over TOML.
 
 ## 5. Schema: planned blocks (not in V1 loader)
 
-These rows are sourced from the design specs under `docs/superpowers/specs/`. They are **not** yet defined in `src/config.rs`; the current `serde(deny_unknown_fields)` behavior is *off* (the top-level `Config` uses `#[serde(default)]` without deny), so unknown top-level tables in `config.toml` are silently ignored. Admins writing forward-compatible config can include these sections, but the V1 server will not act on them. Each row carries an epic pointer.
+These rows are sourced from the design specs under `docs/superpowers/specs/`. They are **not** yet defined in `src/config.rs`; the current `serde(deny_unknown_fields)` behavior is *off* (the top-level `Config` uses `#[serde(default)]` without deny), so unknown top-level tables in `config.toml` are silently ignored. Operators writing forward-compatible config can include these sections, but the V1 server will not act on them. Each row carries an epic pointer.
 
 ### `[agent_server]`: server-side WebSocket bridge (Epic A, `…-agent-mode-design.md`)
 
@@ -250,7 +250,7 @@ These rows are sourced from the design specs under `docs/superpowers/specs/`. Th
 
 ### `[notifications]`
 
-Current Cortex uses a fixed set of built-in notification evaluators. Admin-defined
+Current Cortex uses a fixed set of built-in notification evaluators. Operator-defined
 `[[notifications.rules]]`, nested `[notifications.apprise]`, and nested
 `[notifications.digest]` blocks from the 2026-05-16 design are **not implemented**.
 
@@ -288,9 +288,9 @@ Current Cortex uses a fixed set of built-in notification evaluators. Admin-defin
 
 The rule schema in `notification-rules.schema.json`, configurable
 `[[notifications.rules]]`, and quiet-hours behavior document the earlier design only.
-Current Cortex does not parse admin-defined notification rules. `Config::load`
+Current Cortex does not parse operator-defined notification rules. `Config::load`
 explicitly rejects `[notifications.quiet_hours]`, `[notifications.apprise]`,
-`[notifications.digest]`, and `[[notifications.rules]]` so admins cannot mistake
+`[notifications.digest]`, and `[[notifications.rules]]` so operators cannot mistake
 silently ignored legacy/design configuration for active behavior. The current digest
 schedule is the flat `notifications.digest_cron_local` field above.
 
@@ -306,7 +306,7 @@ schedule is the flat `notifications.digest_cron_local` field above.
 
 ### Probe registry (Epic D: `…-probe-registry-design.md`)
 
-Probe schedules are **agent-side** config, stored on each agent host and queried over the WebSocket RPC. They are the **only** planned `runtime-configurable` surface in V1: admins push schedule changes from the server CLI without restarting the agent.
+Probe schedules are **agent-side** config, stored on each agent host and queried over the WebSocket RPC. They are the **only** planned `runtime-configurable` surface in V1: operators push schedule changes from the server CLI without restarting the agent.
 
 ## 6. Safety invariants (normative)
 
@@ -320,7 +320,7 @@ These are checked in `src/config.rs::validate_*` and `src/runtime.rs::reject_uns
 2. **Storage budget shape.** When `storage.max_db_size_mb > 0`: `storage.recovery_db_size_mb > 0` AND `storage.recovery_db_size_mb < storage.max_db_size_mb`. When `storage.max_db_size_mb == 0`: `storage.recovery_db_size_mb` MUST also be `0`. Symmetric rule for `min_free_disk_mb` / `recovery_free_disk_mb` (recovery must be **greater than** min).
 3. **OAuth admin email required.** With `auth.mode == oauth`, `admin_email` must be non-empty because it is the only config-backed email gate cortex passes into lab-auth today. Non-empty `allowed_emails` is rejected in OAuth mode until cortex can pass or enforce that config list. `mcp.no_auth=true` short-circuits auth validation because auth config is ignored under `LoopbackDev` or `TrustedGatewayUnscoped`.
 4. **OAuth prerequisite triple.** `public_url`, `google_client_id`, `google_client_secret` are all required when `auth.mode == oauth`.
-5. **OTLP non-loopback gate.** Already captured by (1), restated because it is the most-common admin misconfig: setting `mcp.host = 0.0.0.0` with neither token nor OAuth+token combo is rejected.
+5. **OTLP non-loopback gate.** Already captured by (1), restated because it is the most-common operator misconfig: setting `mcp.host = 0.0.0.0` with neither token nor OAuth+token combo is rejected.
 6. **`CORTEX_DB_PATH` parent must exist** when explicitly set through env. Catches the Docker misconfig where the variable is pointed at an unmounted host path.
 7. **Docker ingest hosts.** When `docker_ingest.enabled = true`: at least one host; unique `name`; `base_url` starts with `http://` or `https://`; `http://` only allowed when the per-host `allow_insecure_http = true` (`CORTEX_DOCKER_HOSTS` env shorthand sets this automatically and logs a warning).
 8. **Token fields not blank.** A `mcp.api_token` / `api.api_token` set to an all-whitespace value is rejected even if technically present.
@@ -330,18 +330,18 @@ The `cortex mcp` (stdio) entrypoint **bypasses** invariant (1) only, through `Co
 
 ## 7. Hot-reload status (V1)
 
-**Nothing in this contract is hot-reloadable in V1.** All knobs above are `restart-only`. Admins must `cortex compose restart` (or equivalent systemd action) for any change to take effect. The probe-registry epic plans the first `runtime-configurable` surface, probe schedules pushed from `cortex agent probes set …` over the WS RPC, but that lives in agent-side config, not this loader. `SIGHUP` is a no-op in V1 (see `docs/contracts/runtime-lifecycle.md` §3).
+**Nothing in this contract is hot-reloadable in V1.** All knobs above are `restart-only`. Operators must `cortex compose restart` (or equivalent systemd action) for any change to take effect. The probe-registry epic plans the first `runtime-configurable` surface, probe schedules pushed from `cortex agent probes set …` over the WS RPC, but that lives in agent-side config, not this loader. `SIGHUP` is a no-op in V1 (see `docs/contracts/runtime-lifecycle.md` §3).
 
 ## 8. Cross-references
 
 - `src/config.rs::Config::load`: actual schema + validation; source of truth.
 - `src/config.rs::load_setup_env_file`: `.env` loader (called only outside `cfg(test)`).
 - `src/setup/`: code that writes `~/.cortex/.env` and `~/.cortex/config.toml` during `cortex setup`.
-- `~/.cortex/.env`: admin-editable env file written by setup; loader rules in §2.
-- `~/.cortex/config.toml`: admin-editable TOML file (overlaid before env).
+- `~/.cortex/.env`: operator-editable env file written by setup; loader rules in §2.
+- `~/.cortex/config.toml`: operator-editable TOML file (overlaid before env).
 - `plugins/install-cortex/.claude-plugin/plugin.json::userConfig`: plugin-managed subset that maps to env vars at setup time. The `plugin.json` column in §4 names the userConfig field that drives each row.
 - `docker-compose.yml`: references `CORTEX_UID`, `CORTEX_GID`, `CORTEX_FILE_TAIL_GROUP`, `CORTEX_RECEIVER_HOST_PORT`, `CORTEX_RECEIVER_PORT`, `CORTEX_PORT`, `CORTEX_DATA_VOLUME`, `CORTEX_BACKUP_DIR`, `CORTEX_VERSION`, `DOCKER_NETWORK`; these are **compose-level** vars, not server config; they shape the container, not the process inside it.
-- `docs/CONFIG.md`: narrative admin guide; should link **here** for the canonical table.
+- `docs/CONFIG.md`: narrative operator guide; should link **here** for the canonical table.
 - `docs/SETUP.md`: first-run procedure; references the secret files in `docs/contracts/data-layout.md`.
 - `docs/contracts/runtime-lifecycle.md`: what happens when validations above fail (exit codes).
 
@@ -349,4 +349,4 @@ The `cortex mcp` (stdio) entrypoint **bypasses** invariant (1) only, through `Co
 
 - `allowed_emails` is parsed into `AuthConfig` for schema compatibility, but cortex does not pass this TOML list into lab-auth today. OAuth startup rejects non-empty `allowed_emails` until the runtime can pass or enforce the full config list. This does not disable lab-auth-managed `allowed_users` rows in `auth.db`.
 - The `[pollers.*]`, `[notifications.*]`, `[rag]`, `[agent_server]`, `[agent]` blocks above are **not** defined in `Config`. The exact field names listed in §5 may shift when the implementing epic lands: this contract will be revised against the merged code.
-- There is no schema-versioning header in `config.toml` today. Admins upgrading across major versions must consult release notes; adding a `schema_version` key is deferred to V2.
+- There is no schema-versioning header in `config.toml` today. Operators upgrading across major versions must consult release notes; adding a `schema_version` key is deferred to V2.

@@ -11,7 +11,7 @@ This file is a contract derived from:
 - `docs/superpowers/specs/2026-05-16-agent-mode-design.md` §16.7 (agent lifecycle CLI)
 - `docs/superpowers/specs/2026-05-16-api-pollers-design.md` §13 + §14.4 (`pollers reset`, `pollers status`)
 - `docs/superpowers/specs/2026-05-16-digest-notifications-design.md` §12 (digest preview, rules inspection: derived from the MCP actions)
-- `docs/superpowers/specs/2026-05-16-probe-registry-design.md` (probe actions, surfaced through existing CLI wrappers; no new top-level commands except `agent_status` which lives under `cortex agent status` for the central admin view)
+- `docs/superpowers/specs/2026-05-16-probe-registry-design.md` (probe actions, surfaced through existing CLI wrappers; no new top-level commands except `agent_status` which lives under `cortex agent status` for the central operator view)
 
 Changing it requires updating the spec first.
 
@@ -38,7 +38,7 @@ Implemented groups use their normal runtime/config gating. The `rules` and `dige
 
 ## 3. Server-side vs client-side table
 
-This is the most important table for admins: it disambiguates where each command runs.
+This is the most important table for operators: it disambiguates where each command runs.
 
 | Subcommand | Runs on | Talks to | Notes |
 |---|---|---|---|
@@ -82,7 +82,7 @@ Exit codes: `0` success.
 cortex agent issue --host <host> [--ttl <duration>] [--json]
 ```
 
-Generate a one-time enrollment token. Inserts a pending row in `agents` with `connection_state=NeverConnected` and the token's BLAKE3 hash. Prints the raw token **once** on stdout: admin must copy it now; the server does not retain it in plaintext.
+Generate a one-time enrollment token. Inserts a pending row in `agents` with `connection_state=NeverConnected` and the token's BLAKE3 hash. Prints the raw token **once** on stdout: operator must copy it now; the server does not retain it in plaintext.
 
 - `--host <host>` (required): the canonical hostname this token will be bound to. Server checks that the hostname is not already `Active` with a different `host_id` (error code 3 if conflict).
 - `--ttl <duration>` (optional, default `15m`): how long the one-time token is valid before its hash is purged from `agents` (a never-claimed token shouldn't sit on disk forever). Parsed by `humantime`.
@@ -283,7 +283,7 @@ Exit codes: `0`, `2` (apprise unreachable; HTTP error code in JSON output).
 
 ## 7. Locked ambiguities
 
-- **Probe-result CLI wrappers (epic D)**: spec D §9 only defines the MCP actions, leaving open whether each probe action should also get a `cortex probe disk-usage --host <h>` CLI wrapper. **Locked: no per-probe CLI in V1.** Admins script against `cortex mcp-call <action>` (existing) or use the chat-driven MCP tool. Adding per-probe CLI is purely additive and can land in a follow-up without breaking this contract.
+- **Probe-result CLI wrappers (epic D)**: spec D §9 only defines the MCP actions, leaving open whether each probe action should also get a `cortex probe disk-usage --host <h>` CLI wrapper. **Locked: no per-probe CLI in V1.** Operators script against `cortex mcp-call <action>` (existing) or use the chat-driven MCP tool. Adding per-probe CLI is purely additive and can land in a follow-up without breaking this contract.
 - **`agent status` ambiguity**: a single subcommand serves both server-side and client-side contexts. **Locked: the running binary's environment disambiguates**, presence of `/var/lib/syslog-agent/host_id` plus a configured agent daemon implies client form; absence implies server form (queries DB). An explicit `--server` flag is reserved for future use if the heuristic ever fails.
 - **`pollers reset` granularity**: spec C §14.4 lists `unifi`, `adguard`, `all` but is silent on whether `unifi` resets events + alarms together. **Locked: `--source unifi` resets BOTH `unifi-events` and `unifi-alarms` instances.** Use the lower-level SQL (`DELETE FROM poller_checkpoints WHERE poller = 'unifi-alarms'`) for surgical resets.
 - **Planned `digest send-now` confirm**: spec E doesn't specify whether `send-now` is dangerous. The design is locked to require `--confirm` before a POST if/when the command is implemented.
