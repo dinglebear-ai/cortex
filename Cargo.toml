@@ -51,7 +51,7 @@ homepage.workspace = true
 repository.workspace = true
 categories = ["command-line-utilities", "development-tools::debugging", "database", "network-programming", "parsing"]
 keywords = ["mcp", "logs", "syslog", "observability", "homelab"]
-description = "Self-hosted homelab log intelligence over MCP, CLI, and REST with SQLite/FTS."
+description = "Find out what went wrong on your machines: one place for all their logs, for you and your AI app."
 publish = false
 autobins = false
 

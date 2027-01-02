@@ -7,9 +7,9 @@
 [![npm](https://img.shields.io/npm/v/@dinglebear/cortex)](https://www.npmjs.com/package/@dinglebear/cortex)
 [![License: AGPL-3.0-only](https://img.shields.io/badge/license-AGPL--3.0--only-blue.svg)](LICENSE)
 
-Cortex helps you find out what went wrong on any of your machines. It collects the logs from all of them in one place, and you, or your AI app, can ask it what happened.
+Find out what went wrong on your machines: one place for all their logs, for you and your AI app.
 
-It runs on your own hardware and keeps everything in one SQLite database file. Next to ordinary logs it also keeps Docker logs, the health of each machine, your shell history and your AI chats from Claude, Codex, Gemini CLI and Antigravity. So when a service breaks at 3 in the morning, you can see what changed just before.
+Cortex collects the logs of all your machines, and you can search them or ask your AI app what happened. It runs on your own hardware and keeps everything in one SQLite database file. Next to ordinary logs it also keeps Docker logs, the health of each machine, your shell history and your AI chats from Claude, Codex, Gemini CLI and Antigravity. So when a service breaks at 3 in the morning, you can see what changed just before.
 
 ## What you can do with it
 
