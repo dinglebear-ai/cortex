@@ -3,7 +3,7 @@
   "name": "ai.dinglebear/cortex",
   "title": "Cortex RMCP",
   "description": "Find out what went wrong on your machines: one place for all their logs, for you and your AI app.",
-  "version": "3.19.0",
+  "version": "3.19.1",
   "websiteUrl": "https://github.com/dinglebear-ai/cortex",
   "repository": {
     "url": "https://github.com/dinglebear-ai/cortex",
