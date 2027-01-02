@@ -58,6 +58,23 @@ fn all_workflow_runner_selectors_are_github_hosted() {
     assert!(checked > 0, "no runner selectors were checked");
 }
 
+/// Shared workflows default to the private runners, so each call must name ours.
+#[test]
+fn shared_workflow_calls_choose_github_hosted_runners() {
+    let workflow = include_str!("../.github/workflows/ci.yml");
+    let calls = workflow
+        .matches("uses: dinglebear-ai/workflows/.github/workflows/")
+        .count();
+    let hosted = workflow
+        .matches("runner-labels-json: '\"ubuntu-24.04\"'")
+        .count();
+    assert!(calls > 0, "no shared workflow calls were checked");
+    assert_eq!(
+        calls, hosted,
+        "every shared call in ci.yml must stay hosted"
+    );
+}
+
 #[test]
 fn repository_contract_keeps_pinned_validation_without_private_runner() {
     let workflow = include_str!("../.github/workflows/repository-contract.yml");
