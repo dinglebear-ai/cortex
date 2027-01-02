@@ -10,7 +10,7 @@ use rmcp::{
     model::{
         Annotations, CacheScope, CallToolRequestParams, CallToolResponse, CallToolResult,
         ContentBlock, EmbeddedResource, GetPromptRequestParams, GetPromptResponse, GetPromptResult,
-        Implementation, ListPromptsResult, ListResourcesResult, ListToolsResult, MetaObject,
+        ListPromptsResult, ListResourcesResult, ListToolsResult, MetaObject,
         PaginatedRequestParams, ReadResourceRequestParams, ReadResourceResponse,
         ReadResourceResult, Resource, ResourceContents, Role, ServerCapabilities, ServerConfig,
         Tool,
@@ -26,6 +26,7 @@ use crate::app::ServiceError;
 use crate::config::McpConfig;
 
 use super::actions;
+use super::icons;
 use super::prompts::{get_prompt, prompt_definitions};
 use super::{AppState, AuthPolicy, schemas::tool_definitions, tools::execute_tool};
 
@@ -273,10 +274,7 @@ impl ServerHandler for CortexRmcpServer {
                 .enable_prompts()
                 .build(),
         )
-        .with_server_info(Implementation::new(
-            self.state.config.server_name.clone(),
-            env!("CARGO_PKG_VERSION"),
-        ))
+        .with_server_info(icons::server_info(self.state.config.server_name.clone()))
     }
 }
 
@@ -509,7 +507,8 @@ fn rmcp_tool_from_json(value: Value) -> Result<Tool, ErrorData> {
         Cow::Owned(name.to_string()),
         description,
         Arc::new(input_schema),
-    );
+    )
+    .with_icons(icons::logo());
 
     Ok(if name == "cortex" {
         tool.with_meta(cortex_tool_meta())

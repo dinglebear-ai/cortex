@@ -72,6 +72,7 @@ for path, platform, entry, magic in [
         manifest = json.loads(archive.read("manifest.json"))
         assert manifest["compatibility"]["platforms"] == [platform]
         assert manifest["server"]["entry_point"] == entry
+        assert archive.read(manifest["icon"]).startswith(b"\x89PNG")
         assert archive.read(entry).startswith(magic)
 PY
 

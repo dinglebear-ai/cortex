@@ -1,3 +1,5 @@
+![Cortex](https://raw.githubusercontent.com/dinglebear-ai/cortex/main/assets/brand/banner.png)
+
 # Cortex
 
 [![CI](https://github.com/dinglebear-ai/cortex/actions/workflows/ci.yml/badge.svg)](https://github.com/dinglebear-ai/cortex/actions/workflows/ci.yml)

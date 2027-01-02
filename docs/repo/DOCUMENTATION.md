@@ -80,7 +80,7 @@ The live generator owns exactly one ordered marker pair. Missing, duplicated, or
 
 `docs/CLI.md`, `docs/api.md`, `docs/mcp/TOOLS.md`, and `docs/mcp/SCHEMA.md` remain human-maintained, with Rust documentation/registry drift tests. The runtime MCP JSON schema is generated from `ACTION_SPECS`; that does not make its Markdown explanation generated. Agent Observatory planning contracts under `docs/contracts/` are maintained specifications checked by `scripts/check-agent-observatory-contracts.sh`, not outputs of the snapshot copier.
 
-The logo-pack script, deploy-template renderer, shell-completion generation, static browser export, release/version tooling, and dated evidence receipts have separate owners and purposes. They are not a license to rewrite historical documents, regenerate release history, change package versions, or run deployment commands during a documentation refresh.
+The deploy-template renderer, shell-completion generation, static browser export, release/version tooling, and dated evidence receipts have separate owners and purposes. They are not a license to rewrite historical documents, regenerate release history, change package versions, or run deployment commands during a documentation refresh.
 
 ### Required generator validation
 
