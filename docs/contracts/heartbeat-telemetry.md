@@ -4,9 +4,9 @@ created: 2026-05-24
 updated: 2026-10-01
 ---
 
-# Heartbeat Telemetry Contract (V1 Pre-Implementation)
+# Heartbeat telemetry contract (V1, before implementation)
 
-## 1. Purpose And Status
+## 1. Purpose and status
 
 This document is the contract for the first-class host heartbeat telemetry
 surface. It is derived from
@@ -57,7 +57,7 @@ The route follows the OTLP trust model:
   token.
 - When no token is configured, loopback-only development MAY be unauthenticated.
 - Non-loopback unauthenticated exposure MUST be rejected at startup unless the
-  operator explicitly enables no-auth mode.
+  admin explicitly enables no-auth mode.
 - OAuth JWT support is not required for v1 heartbeat ingest.
 
 The route MUST NOT accept tokens in query parameters.
@@ -66,7 +66,7 @@ Bearer parsing and comparison SHOULD reuse the existing OTLP-style helpers,
 including constant-time token comparison and redacted auth diagnostics. Missing,
 malformed, wrong, query-parameter, and valid bearer-token cases MUST have tests.
 
-### 3.3 Body Limit
+### 3.3 Body limit
 
 The maximum request body size is **256 KiB**.
 
@@ -106,9 +106,9 @@ request that matches an already accepted heartbeat returns HTTP `202 Accepted`
 with `accepted: 0` and the existing `heartbeat_id`; it MUST NOT insert metric
 child rows a second time.
 
-## 4. Agent Operation
+## 4. Agent operation
 
-The v1 collector is an always-on agent, invoked as:
+The v1 collector is an always-on agent, called as:
 
 ```bash
 cortex heartbeat agent
@@ -161,7 +161,7 @@ If a deadline expires, the worker keeps its permit until it returns, preventing
 successive samples from accumulating blocked workers. Resource failures remain
 explicit partial samples. No elevated privileges or shell commands are required.
 
-## 5. Heartbeat Request Schema
+## 5. Heartbeat request schema
 
 The request body is a JSON object.
 
@@ -461,7 +461,7 @@ Rules:
 GPU is optional. If the probe command is unavailable or slow, the agent omits
 the `gpu` field and records the skipped probe.
 
-## 6. Storage Contract
+## 6. Storage contract
 
 The implementation creates dedicated heartbeat tables. Table and column names
 below are normative for v1 unless this contract is updated before code lands.
@@ -509,7 +509,7 @@ CREATE INDEX IF NOT EXISTS idx_host_heartbeats_hostname_sampled
     ON host_heartbeats(hostname, sampled_at);
 ```
 
-### 6.2 Metric Tables
+### 6.2 Metric tables
 
 Metric tables reference `host_heartbeats(id)` by `heartbeat_id`.
 
@@ -556,7 +556,7 @@ tables therefore MUST participate in storage recovery; the server MUST NOT
 enter a state where heartbeat data can breach the DB budget while log-only
 deletion is the only recovery path.
 
-## 7. Derived Server Signals
+## 7. Derived server signals
 
 The server computes these normalized flags:
 
@@ -578,7 +578,7 @@ source of truth for fleet views and correlation.
 Default late heartbeat threshold: no accepted heartbeat for **2.5x the agent's
 declared interval**.
 
-## 8. MCP Actions
+## 8. MCP actions
 
 Heartbeat MCP actions dispatch through the existing `cortex` tool using the
 `action` argument.
@@ -744,7 +744,7 @@ Result:
 }
 ```
 
-## 9. CLI/API Parity
+## 9. CLI/API parity
 
 `host_state` needs MCP parity first. CLI parity, REST parity, and parity for
 `fleet_state`/`correlate_state` may be deferred only when the implementation
@@ -768,16 +768,16 @@ REST endpoints, when implemented, MUST follow the current API auth and mounting
 conventions in code at the time of implementation. Do not key new heartbeat
 planning to retired or stale API enablement flags.
 
-## 10. Error Codes
+## 10. Error codes
 
 HTTP ingest errors:
 
 | HTTP | Error | Headers | Meaning |
 | --- | --- | --- | --- |
-| 400 | `invalid_payload` | — | JSON is malformed, unknown fields are present, or required fields are missing. |
-| 401 | `unauthorized` | — | Missing or invalid bearer token. |
-| 413 | `payload_too_large` | — | Body exceeds 256 KiB. |
-| 503 | `storage_unavailable` | `Retry-After: 1` | The DB write path did not yield a connection within the bounded retry budget, so the heartbeat was never written. Transient contention, not a server fault — the agent should resend. |
+| 400 | `invalid_payload` | none | JSON is malformed, unknown fields are present, or required fields are missing. |
+| 401 | `unauthorized` | none | Missing or invalid bearer token. |
+| 413 | `payload_too_large` | none | Body exceeds 256 KiB. |
+| 503 | `storage_unavailable` | `Retry-After: 1` | The DB write path did not yield a connection within the bounded retry budget, so the heartbeat was never written. Transient contention, not a server fault: the agent should resend. |
 
 `Retry-After: 1` is the same floor the OTLP backpressure 503s use
 (`docs/contracts/http-endpoints.md` §13), so an agent does not need to know
@@ -794,7 +794,7 @@ MCP/action errors:
 | `heartbeat_unavailable` | Heartbeat tables are not initialized or feature is disabled. |
 | `internal` | Unexpected server-side failure. |
 
-## 11. Privacy Contract
+## 11. Privacy contract
 
 V1 heartbeat collection MUST NOT collect these by default:
 
@@ -810,7 +810,7 @@ V1 heartbeat collection MUST NOT collect these by default:
 If any future mode collects those fields, it must be explicitly opt-in and
 called out in this contract.
 
-## 12. Future Extension Points
+## 12. Future extension points
 
 Reserved but not implemented in v1:
 

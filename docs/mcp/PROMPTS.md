@@ -4,14 +4,14 @@ created: "2026-07-30"
 updated: "2026-07-30"
 ---
 
-# MCP Prompts Reference -- cortex
+# MCP prompts reference
 
-cortex exposes reusable MCP prompts for common infrastructure debugging
+cortex offers reusable MCP prompts for common infrastructure debugging
 workflows. Prompts do not add new data access paths; they guide MCP clients to
 call the existing `cortex` tool actions in a useful order and to report evidence
 before conclusions.
 
-## Execution Rules
+## Execution rules
 
 Every prompt is written as a bounded investigation runbook:
 

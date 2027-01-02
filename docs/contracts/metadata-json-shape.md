@@ -4,9 +4,9 @@ created: 2026-05-16
 updated: 2026-07-30
 ---
 
-# `metadata_json` Shape Contract
+# `metadata_json` shape contract
 
-**Status:** Contract — source of truth
+**Status:** Contract, source of truth
 **Date:** 2026-05-16
 **Pinning header:**
 
@@ -20,7 +20,7 @@ updated: 2026-07-30
 
 ---
 
-## 1. Background — the free-for-all
+## 1. Background: the free-for-all
 
 `metadata_json` is referenced as a structured object by every epic, but no
 spec defines who owns which top-level key, what the merge order is, or how
@@ -31,12 +31,12 @@ the rule engine resolves a dotted path. The audit found:
 | spec B §3 line 113 / §7 | Parsers namespace under `metadata.<parser>` (`authelia.*`, `swag.*`, `adguard.*`, `kernel.*`, `docker.*`, `fail2ban.*`). |
 | spec C §4 line 200 / §5 line 328 | Pollers write `metadata_json.unifi` (UniFi poller) and `metadata_json.adguard` (AdGuard poller) BEFORE the parser dispatcher runs. |
 | spec A §4 lines 185–196 (`AgentLogEntry.metadata`) | Agent supplies a free-form `metadata: Option<serde_json::Value>` blob, "stored in logs.metadata_json". |
-| spec E §4 (`field_eq`, `field_in` operators) | Rule-engine field paths can address `metadata_json.<key>` with arbitrary depth, no defined namespace. |
+| spec E §4 (`field_eq`, `field_in` comparisons) | Rule-engine field paths can address `metadata_json.<key>` with arbitrary depth, no defined namespace. |
 | spec F §6 (Qdrant payload schema) | Incident finalizer reads `metadata_json.<source>` to build incident cards. |
 | log-row-shape.md §5 lines 96–104 | Documents the namespace convention informally; depth ≤ 3, no raw-message copies, top-level `source_kind`. |
 
 Three writers, one reader pattern, no merge order, no namespace registry,
-no field-resolver semantics — this contract fills all four gaps.
+no field-resolver semantics: this contract fills all four gaps.
 
 ---
 
@@ -49,13 +49,13 @@ caught at write time (see §5).
 | Top-level key | Owner (writer) | Source spec | Notes |
 |---|---|---|---|
 | `kernel` | `kernel` parser (Epic B §7.1) | spec B | OOM, link-state, MAC collision details. |
-| `docker` | `docker_event` parser (Epic B §7.2) AND `docker-stream` / `docker-event` ingest envelopes | spec B, log-row-shape.md §5 sketch | Both write — the ingester adds `container_name`, `image`, `compose_project`, `compose_service` BEFORE the parser; the parser adds `event_action`, `exit_code`. Both touch the same namespace but disjoint key sets; collisions are a bug. (Parser-id `docker_event` is snake_case per `parser-trait.rs::ParserId`; the source_kind values it consumes are kebab-case `docker-stream` / `docker-event`.) |
+| `docker` | `docker_event` parser (Epic B §7.2) AND `docker-stream` / `docker-event` ingest envelopes | spec B, log-row-shape.md §5 sketch | Both write: the ingester adds `container_name`, `image`, `compose_project`, `compose_service` BEFORE the parser; the parser adds `event_action`, `exit_code`. Both touch the same namespace but disjoint key sets; collisions are a bug. (Parser-id `docker_event` is snake_case per `parser-trait.rs::ParserId`; the source_kind values it consumes are kebab-case `docker-stream` / `docker-event`.) |
 | `authelia` | `authelia` parser (Epic B §7.3) | spec B | Auth fields: `username`, `mfa_method`, `src_ip`, `path`, `method`. |
 | `swag` | `swag` parser (Epic B §7.4) | spec B | nginx access + error fields. |
-| `adguard` | `adguard` parser (Epic B §7.5) AND `adguard-api` poller (Epic C §5) | spec B, spec C | Dual writer — see §3 for the merge convention (`adguard.raw` poller, `adguard.parsed` parser). |
+| `adguard` | `adguard` parser (Epic B §7.5) AND `adguard-api` poller (Epic C §5) | spec B, spec C | Dual writer: see §3 for the merge convention (`adguard.raw` poller, `adguard.parsed` parser). |
 | `fail2ban` | `fail2ban` parser (Epic B §7.6) | spec B | `jail`, `banned_ip`, `reason`. |
 | `unifi` | `unifi-api` poller (Epic C §4) | spec C | `key`, `_id`, `ip`, `mac`, `ap`, `ssid`, `user`. No parser in V1. If a future parser lands, it writes under `unifi.parsed`. |
-| `otlp` | OTLP ingest (`src/otlp.rs`, existing) | existing code | Carries OpenTelemetry `attributes`, `resource`, `scope` — already populated by today's code. |
+| `otlp` | OTLP ingest (`src/otlp.rs`, existing) | existing code | Carries OpenTelemetry `attributes`, `resource`, `scope`: already populated by today's code. |
 | `agent` | `cortex agent` (Epic A §4.1) | spec A | The agent's free-form `AgentLogEntry.metadata` blob is wrapped wholesale under this key by the server-side ingest handler. **The agent CANNOT write to any other namespace.** This boundary is what prevents a compromised agent from forging parser provenance. |
 | `shell` | shell history import (`src/command_log.rs`) | command-log source | Shell name, user, history path, line number, duration, and timestamp quality for local shell-history rows. Command text is scrubbed before `message`/`raw`; unsanitized command text must not be stored here. |
 | `agent_command` | agent command spool import (`src/command_log.rs`) | command-log source | Claude/agent command metadata: schema version, agent name, command surface, cwd, pid, exit status, duration, finish time, and session id. The wrapper does not capture env/stdout/stderr by default. |
@@ -71,13 +71,13 @@ outside this set is rejected by the validator (§5).
 To leave room for future epics without re-shaping existing rows, the
 following keys are **reserved** (writers MUST NOT use them):
 
-- `probe` — reserved for Epic D probe output if a probe is ever folded
+- `probe`: reserved for Epic D probe output if a probe is ever folded
   into the log stream (currently probe output goes to `probe_results`
   table, not `logs`).
-- `incident` — reserved for back-reference linking from a log row to its
+- `incident`: reserved for back-reference linking from a log row to its
   parent incident (Epic F may add this; currently the link is
   `incidents.sample_log_ids → logs.id`).
-- `notify` — reserved for ack/snooze annotations from Epic E.
+- `notify`: reserved for ack/snooze annotations from Epic E.
 
 ---
 
@@ -90,7 +90,7 @@ data source is "polled API + parsed text of the same source" (adguard) or
 | Namespace | Envelope writer | Parser writer | Sub-key convention |
 |---|---|---|---|
 | `adguard` | `adguard-api` poller writes `metadata_json.adguard.raw` (full JSON record) and `metadata_json.adguard.client` (denormalised for filtering) | `adguard` parser writes `metadata_json.adguard.parsed` (typed fields: `query`, `qtype`, `upstream`, `reason`, `rule`, `elapsed_ms`, `cached`) | Disjoint: `raw`, `client`, `parsed`. |
-| `docker` | `docker-stream` / `docker-event` ingester writes `metadata_json.docker.container_name`, `metadata_json.docker.image`, `metadata_json.docker.compose_project`, `metadata_json.docker.compose_service` | `docker_event` parser writes `metadata_json.docker.event_action`, `metadata_json.docker.exit_code` | Disjoint by key — both writers are flat under `docker.*`. The parser MUST NOT overwrite `container_name`/`image`/`compose_*` (they were authoritative from the ingester). |
+| `docker` | `docker-stream` / `docker-event` ingester writes `metadata_json.docker.container_name`, `metadata_json.docker.image`, `metadata_json.docker.compose_project`, `metadata_json.docker.compose_service` | `docker_event` parser writes `metadata_json.docker.event_action`, `metadata_json.docker.exit_code` | Disjoint by key: both writers are flat under `docker.*`. The parser MUST NOT overwrite `container_name`/`image`/`compose_*` (they were authoritative from the ingester). |
 | `unifi` | `unifi-api` poller writes flat under `metadata_json.unifi.*` | (no parser in V1) | If a future parser lands, it writes under `metadata_json.unifi.parsed`; the poller migrates to `metadata_json.unifi.raw` symmetric with adguard. |
 
 **Rule:** Two writers may share a namespace **only if their key sets are
@@ -112,7 +112,7 @@ the row. The row itself is never dropped.
 
 | Limit | Value | Rationale |
 |---|---|---|
-| Max nesting depth | **4** (counting `metadata_json` as depth 0, top-level namespace as depth 1) | log-row-shape.md §5 capped at 3 — bumped to 4 here to accommodate `adguard.parsed.<field>` (depth 3) and an optional `adguard.parsed.rules[]` array of objects (depth 4). Beyond 4, `JSON_EXTRACT` queries get expensive and the FTS5 update trigger blows up. |
+| Max nesting depth | **4** (counting `metadata_json` as depth 0, top-level namespace as depth 1) | log-row-shape.md §5 capped at 3: bumped to 4 here to accommodate `adguard.parsed.<field>` (depth 3) and an optional `adguard.parsed.rules[]` array of objects (depth 4). Beyond 4, `JSON_EXTRACT` queries get expensive and the FTS5 update trigger blows up. |
 | Max single string-leaf | **4096 bytes (4 KiB)** | Per-leaf truncation cap. Parsers MUST truncate before insertion; long fields (SWAG `path`, `user_agent`) are pre-truncated per Epic B §7.4. |
 | Max total `metadata_json` size | **65536 bytes (64 KiB)** | Serialised JSON length. Beyond this, the writer drops the offending parser/poller output entirely (the row writes with just envelope data + `parse_error`). |
 
@@ -124,7 +124,7 @@ number; with a string, compares as string.
 
 | Type | Allowed shapes | Notes |
 |---|---|---|
-| Integer | `i64` JSON number | `exit_code`, `http_status`, `oom_victim_pid`, `banned_ip_count`. **Do NOT stringify** — `"137"` is not equal to `137` under `field_eq`. |
+| Integer | `i64` JSON number | `exit_code`, `http_status`, `oom_victim_pid`, `banned_ip_count`. **Do NOT stringify**: `"137"` is not equal to `137` under `field_eq`. |
 | Float | `f64` JSON number | `elapsed_ms`, `latency_ms`. |
 | Boolean | JSON `true` / `false` | `dns_blocked`, `cached`, `is_filtered`. |
 | String | JSON string ≤ 4 KiB | Free-form text fields. Use sparingly. |
@@ -224,7 +224,7 @@ agent attempting to forge parser provenance).
 ## 6. Rule-engine field-path resolver
 
 The rule engine (Epic E, notification-rules.schema.json `field_eq`,
-`field_neq`, `field_in`) addresses `metadata_json` via dotted paths. This
+`field_neq`, `field_in`) addresses `metadata_json` through dotted paths. This
 section is the normative resolver semantics.
 
 ### 6.1 Path syntax
@@ -236,11 +236,11 @@ A field path is a string with the form
   path addresses a top-level column on `logs` such as `http_status`,
   `auth_outcome`, `severity`).
 - Segments are separated by `.` (period).
-- **Max 5 segments after `metadata_json.`** — matches the depth-4 cap
+- **Max 5 segments after `metadata_json.`**: matches the depth-4 cap
   in §4.1 plus one for the namespace.
 - Segments MAY contain alphanumerics, underscore, and hyphen. Segments
   MAY NOT contain `.` (no escaping). If a key inside `metadata_json`
-  contains a `.`, it is unaddressable from rules — by policy, writers
+  contains a `.`, it is unaddressable from rules, by policy, writers
   MUST NOT produce such keys.
 - Array indexing is **not supported** in V1. To filter on
   `adguard.parsed.rules[0].filter_list_id`, denormalise into a flat
@@ -263,14 +263,14 @@ fn resolve(row: &Row, path: &str) -> Option<JsonValue>:
 
 ### 6.3 Coercion at the leaf
 
-The rule operator (`field_eq` / `field_in` / `field_neq`) decides the
+The comparison (`field_eq` / `field_in` / `field_neq`) decides the
 comparison type from the expected value's JSON type, NOT from the
 leaf's type:
 
 | Expected value | Leaf comparison |
 |---|---|
 | `"137"` (JSON string) | String equality on the leaf rendered as string. |
-| `137` (JSON integer) | Numeric equality. If the leaf is a string `"137"`, the predicate is **false** — type discipline (§4.2) requires the leaf to be a JSON number. |
+| `137` (JSON integer) | Numeric equality. If the leaf is a string `"137"`, the predicate is **false**: type discipline (§4.2) requires the leaf to be a JSON number. |
 | `true` (JSON bool) | Boolean equality. `Some(1)` is not `true`. |
 | Array (`field_in`) | Element-wise per-type comparison; the leaf's type must match the array's element type. |
 
@@ -324,7 +324,7 @@ Source: docker-stream from an `authelia` container, JSON-mode log line:
 
 Step (1) wrote `docker.*`; step (3) wrote `authelia.*` and `parser.*`;
 step (4) wrote `source_kind`. The indexed column `auth_outcome=failure`
-was set on the row from `ParserOutput.auth_outcome` — it is **not**
+was set on the row from `ParserOutput.auth_outcome`: it is **not**
 duplicated into `metadata_json` (use the column, not the JSON).
 
 ### 7.2 UniFi `EVT_LAN_IP_Conflict` (poller only)
@@ -346,8 +346,8 @@ Source: UniFi controller events poller. No parser in V1.
 }
 ```
 
-Step (1) wrote `unifi.*`; step (4) wrote `source_kind`. No `parser` key
-— no parser ran. A rule that wants to match this event uses
+Step (1) wrote `unifi.*`; step (4) wrote `source_kind`. No `parser` key,
+no parser ran. A rule that wants to match this event uses
 `field_eq = { "metadata_json.unifi.key" = "EVT_LAN_IP_Conflict" }`.
 
 ### 7.3 Agent log row with free-form metadata
@@ -372,7 +372,7 @@ Source: `cortex agent` on `devhost`, journald source, app `sshd`.
 ```
 
 Step (1) (the WS handler) wrapped the agent's metadata blob wholesale
-under `agent`. The agent CANNOT write to any other namespace — even if
+under `agent`. The agent CANNOT write to any other namespace, even if
 an attacker forges
 `AgentLogEntry.metadata = {"authelia": {"username": "root"}}`, the
 result on the server is
@@ -391,28 +391,28 @@ Step (3) ran the `sshd` parser (if one exists) and wrote `parser.*`.
 
 | Change | Compatibility | Migration |
 |---|---|---|
-| **Adding a new top-level namespace** | Additive (backwards-compatible). Existing rules referencing other namespaces continue to work; rules referencing the new namespace begin to match. | None — no migration. Update §2 registry and the owning spec. |
-| **Adding a leaf within an existing namespace** | Additive. Existing rules ignore new leaves; new rules can address them. Bump the parser's `parser.version` int (Epic B §7) so consumers can tell when a leaf became available. | None — old data lacks the leaf, rules referencing it evaluate false (§6.4). |
+| **Adding a new top-level namespace** | Additive (backwards-compatible). Existing rules referencing other namespaces continue to work; rules referencing the new namespace begin to match. | None, no migration. Update §2 registry and the owning spec. |
+| **Adding a leaf within an existing namespace** | Additive. Existing rules ignore new leaves; new rules can address them. Bump the parser's `parser.version` int (Epic B §7) so consumers can tell when a leaf became available. | None: old data lacks the leaf, rules referencing it evaluate false (§6.4). |
 | **Renaming a top-level namespace** | **Breaking.** Rules referencing the old name silently turn always-false. | Major version bump on the contract. Coordinated rename of writer + every rule. |
 | **Renaming a leaf within a namespace** | **Breaking** in effect. Bump the owning parser's `parser.version` AND emit a deprecation in CHANGELOG.md. The dispatcher MAY write both old and new names during a transition period (typically one minor release). |
-| **Changing a leaf's type** (string → integer, etc.) | **Breaking.** Rules using `field_eq` with the old-type expected value evaluate false against new rows. Bump `parser.version` and update any operator-facing example rules. |
+| **Changing a leaf's type** (string → integer, etc.) | **Breaking.** Rules using `field_eq` with the old-type expected value evaluate false against new rows. Bump `parser.version` and update any admin-facing example rules. |
 
 ---
 
-## 9. Self-check — every spec reference is covered
+## 9. Self-check: every spec reference is covered
 
 | Spec reference | Resolved by this contract |
 |---|---|
-| spec B §3 `metadata.<parser>` namespace convention | §2 registry — every Epic B parser has an owned namespace. |
-| spec B §7 per-parser metadata.X.Y schemas | §2 — each namespace's sub-key set is the parser's concern; this contract bounds depth/size/types. |
-| spec C §4 `metadata_json.unifi` | §2 — `unifi` registered to the unifi-api poller. |
-| spec C §5 `metadata_json.adguard` (poller side) | §2, §3 — `adguard` is a dual-writer namespace; poller writes `adguard.raw` + `adguard.client`. |
-| spec A §4.4 agent free-form `metadata` | §2 — `agent` wraps the blob; §5 enforces server-side wrapping. |
-| spec E §4 `field_eq` / `field_in` on `metadata_json.<key>` | §6 resolver — fully specified, including missing-path semantics. |
-| spec E §4 `field_eq = { http_status_class = "5xx" }` | NOT addressed here — `http_status_class` is a derived integer/string on the row, not a `metadata_json` field. The rule schema example in notification-rules.schema.json `examples[6]` uses this as a top-level field; treat it as a virtual column the rule engine synthesises from `http_status`. Outside this contract's scope. |
-| spec F §6 incident-finalizer reads `metadata_json.<source>` | §2 — each Epic B source has a single owned namespace the finalizer can read deterministically. |
+| spec B §3 `metadata.<parser>` namespace convention | §2 registry: every Epic B parser has an owned namespace. |
+| spec B §7 per-parser metadata.X.Y schemas | §2: each namespace's sub-key set is the parser's concern; this contract bounds depth/size/types. |
+| spec C §4 `metadata_json.unifi` | §2: `unifi` registered to the unifi-api poller. |
+| spec C §5 `metadata_json.adguard` (poller side) | §2, §3: `adguard` is a dual-writer namespace; poller writes `adguard.raw` + `adguard.client`. |
+| spec A §4.4 agent free-form `metadata` | §2: `agent` wraps the blob; §5 enforces server-side wrapping. |
+| spec E §4 `field_eq` / `field_in` on `metadata_json.<key>` | §6 resolver: fully specified, including missing-path semantics. |
+| spec E §4 `field_eq = { http_status_class = "5xx" }` | NOT addressed here: `http_status_class` is a derived integer/string on the row, not a `metadata_json` field. The rule schema example in notification-rules.schema.json `examples[6]` uses this as a top-level field; treat it as a virtual column the rule engine synthesises from `http_status`. Outside this contract's scope. |
+| spec F §6 incident-finalizer reads `metadata_json.<source>` | §2: each Epic B source has a single owned namespace the finalizer can read deterministically. |
 | log-row-shape.md §5 informal rules | Superseded by this contract. Cross-link from log-row-shape.md §5 to here. |
-| `parser-trait.rs::Parser::namespace()` method | §2 — the returned namespace MUST be a member of the registry. |
+| `parser-trait.rs::Parser::namespace()` method | §2: the returned namespace MUST be a member of the registry. |
 
 ---
 
@@ -423,7 +423,7 @@ Step (3) ran the `sshd` parser (if one exists) and wrote `parser.*`.
 | `docs/contracts/log-row-shape.md` §5 lines 96–124 | Replace the informal "namespace key conventions" with a one-line pointer to `metadata-json-shape.md` and remove the embedded schema sketch (now in §7.1 here). |
 | `docs/contracts/parser-trait.rs` `Parser::namespace()` doc comment | Add: "Must be a registered namespace per docs/contracts/metadata-json-shape.md §2." |
 | `docs/contracts/notification-rules.schema.json` `fieldMap` description (line 105) | Cross-link to `metadata-json-shape.md` §6 for resolver semantics. |
-| `docs/contracts/incident-card.md` §4 / §5 (allowlist references) | Note that the allowlist applies to the OUTPUT (Qdrant payload), not to `metadata_json` itself — `metadata_json` is the input source. |
+| `docs/contracts/incident-card.md` §4 / §5 (allowlist references) | Note that the allowlist applies to the OUTPUT (Qdrant payload), not to `metadata_json` itself: `metadata_json` is the input source. |
 | `docs/superpowers/specs/2026-05-16-agent-mode-design.md` §4.1 / §10 (WS ingest handler) | Document the wholesale wrapping of `AgentLogEntry.metadata` under the `agent` top-level key. Currently the spec says "stored in logs.metadata_json" without specifying the wrap; the wrap is a security boundary. |
 | `src/db/ingest.rs` (insert path) | Implement the writer-side validator (§5 step 5). Today there is no validator; this contract requires one to land alongside enrichment migration 10. |
 
@@ -457,13 +457,13 @@ structured metadata; `docker://` and `docker-event://` rows are not proof
 for the resolver-backed graph contract.
 
 **Trust boundary:** the marker travels in the unauthenticated syslog
-message body, so its payload is sender-controlled — without the source
+message body, so its payload is sender-controlled, without the source
 gate, any port-1514 sender can forge agent-docker identity (same class as
 the CEF `UNIFIdeviceName` gotcha). Receiver enrichment therefore scopes the
 merge: only the `agent_docker` object is taken from the payload, existing
 `metadata_json` keys (including a pre-existing `agent_docker`) are never
 overwritten, and `source_kind` is set from the receiver constant, not the
-payload. Operators MUST configure `agent_docker_source_prefixes`
+payload. Admins MUST configure `agent_docker_source_prefixes`
 (`CORTEX_AGENT_DOCKER_SOURCE_PREFIXES`, comma-separated) with the hosts
 running the cortex agent. The gate is **fail-closed**: an empty list
 rejects the marker from every sender, so no `agent_docker` object is

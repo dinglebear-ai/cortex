@@ -4,7 +4,7 @@ created: 2026-07-31
 updated: 2026-08-05
 ---
 
-# Agent Observatory contract
+# Agent observatory contract
 
 Status: proposed
 Contract version: 1
@@ -121,15 +121,15 @@ Inputs:
 
 Precedence:
 
-1. explicit failed end -> failed
-2. explicit successful end -> completed
-3. current open wait -> waiting
-4. no substantive event yet -> starting
+1. explicit failed end to failed
+2. explicit successful end to completed
+3. current open wait to waiting
+4. no substantive event yet to starting
 5. activity age <= active window -> active
 6. activity age <= stale threshold -> idle
 7. activity age < abandoned threshold -> stale
-8. age >= abandoned threshold and process not live -> abandoned
-9. age >= abandoned threshold and process evidence unavailable -> stale
+8. age >= abandoned threshold and process not live to abandoned
+9. age >= abandoned threshold and process evidence unavailable to stale
 
 The reducer returns status, reason code, observed_at, and whether the materialized row changed.
 
@@ -350,7 +350,7 @@ Planned admin-only routes:
 
 Request bodies reject unknown fields. Reconcile requires exactly one target: a `repository_id`, or `all: true`; both, neither, and `all: false` are invalid. Backfill supports source and cursor range, and when both bounds are present their decimal values must satisfy `from_id <= until_id`. Both operations are single-flight per operation class and audit caller/action/result.
 
-Backfill creation returns a job ID. Status exposes `accepted | running | cancel_requested | cancelled | completed | failed`, processed and optional total counts, timestamps, a safe failure message, and restart lineage. Cancellation is cooperative and observable: DELETE returns the updated job and status remains `cancel_requested` until the worker checkpoints and reaches `cancelled`. Restart is permitted only for failed or cancelled jobs and creates a new job with the same bounded request.
+Backfill creation returns a job ID. Status offers `accepted | running | cancel_requested | cancelled | completed | failed`, processed and optional total counts, timestamps, a safe failure message, and restart lineage. Cancellation is cooperative and observable: DELETE returns the updated job and status remains `cancel_requested` until the worker checkpoints and reaches `cancelled`. Restart is permitted only for failed or cancelled jobs and creates a new job with the same bounded request.
 
 ## 8. Error envelope
 

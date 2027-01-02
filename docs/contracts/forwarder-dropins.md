@@ -4,13 +4,13 @@ created: 2026-05-16
 updated: 2026-07-30
 ---
 
-# Forwarder Drop-in Templates & Agent Enrollment (V1)
+# Forwarder drop-in templates & agent enrollment (V1)
 
 ## 1. Purpose & status
 
-This document is the canonical operator runbook for **getting logs into
+This document is the canonical admin runbook for **getting logs into
 `cortex`**. It is normative for every onboarded host: every host MUST be
-reachable via exactly one of the templates in §6, and the agent enrollment
+reachable through exactly one of the templates in §6, and the agent enrollment
 flow in §8 is the authoritative UX for the WebSocket agent (Epic A,
 `cortex-qgnx`).
 
@@ -41,7 +41,7 @@ Pick the **first** option that fits the host:
 | AI transcript hosts (<DEV_HOST>, <EDGE_HOST>, <WINDOWS_WSL_HOST>, <LAPTOP_WSL_HOST>) | rsyslog `imfile` drop-in tailing `~/.claude/projects/*/*.jsonl`, etc. (`deploy/rsyslog/40-ai-transcripts.conf`). |
 | OTel-instrumented apps (Claude Code, Codex)               | **OTLP → `POST /v1/logs`** with Bearer token. See `deploy/otel/`.                                                            |
 | Network gear (UniFi, switches, printers, routers)         | **UDP RFC 3164 → `:1514`** only. No agent option. Source IP gating recommended.                                              |
-| Stateful APIs with no log stream (UniFi controller, AdGuard Home) | **server-side poller** (Epic `cortex-awvr`). No host config — see `docs/superpowers/specs/2026-05-16-api-pollers-design.md`. |
+| Stateful APIs with no log stream (UniFi controller, AdGuard Home) | **server-side poller** (Epic `cortex-awvr`). No host config: see `docs/superpowers/specs/2026-05-16-api-pollers-design.md`. |
 
 Pollers are **outbound** from `cortex` and require no host-side drop-in.
 They are listed for completeness; nothing in this file applies to them.
@@ -79,7 +79,7 @@ if ($programname == "syslog" or $programname == "rsyslogd") then stop
 ```
 
 Without it, the rsyslog daemon's own logs are forwarded back to cortex,
-which re-emits them, which the daemon then forwards — a feedback loop that
+which re-emits them, which the daemon then forwards: a feedback loop that
 can saturate the listener inside a minute. Always include this header when
 writing or pushing a drop-in by hand.
 
@@ -89,7 +89,7 @@ For each template, `<SERVER>` is the cortex host (`<CORTEX_HOST>` LAN IP, the
 Tailscale IP `<CORTEX_SERVER_IP>`, or `syslog.example.invalid` if DNS resolves on the
 sender). `<PORT>` is `mcp.syslog_port` (default `1514`).
 
-### Template A — rsyslog TCP forward (preferred)
+### Template A: rsyslog TCP forward (preferred)
 
 ```rsyslog
 # /etc/rsyslog.d/99-cortex.conf
@@ -99,10 +99,10 @@ if ($programname == "syslog" or $programname == "rsyslogd") then stop
 ```
 
 `@@` selects TCP. Reliable delivery (the kernel will retransmit; rsyslog
-queues on disconnect via `ActionQueueType=LinkedList` defaults). Use this
+queues on disconnect through `ActionQueueType=LinkedList` defaults). Use this
 for every host that can reach the server over TCP.
 
-### Template B — rsyslog UDP forward (fallback)
+### Template B: rsyslog UDP forward (fallback)
 
 ```rsyslog
 # /etc/rsyslog.d/99-cortex.conf
@@ -115,10 +115,10 @@ isn't reachable (some embedded gear). Loss characteristics: any UDP frame
 that exceeds the host's `net.core.wmem_max` or the network path's MTU is
 dropped without notice; rsyslog has no retransmit for `@`.
 
-### Template C — rsyslog with rate limiting
+### Template C: rsyslog with rate limiting
 
 For high-volume hosts where a runaway service could drown the channel.
-Cap the sender, not the receiver — server-side enforcement is via the storage
+Cap the sender, not the receiver: server-side enforcement is through the storage
 guardrail (`max_db_size_mb`), which is too coarse for protecting other
 hosts' liveness.
 
@@ -146,7 +146,7 @@ action(type="omfwd"
 across server outages; the disk-backed `LinkedList` queue gives you a hard
 upper bound of 50000 messages in transit.
 
-### Template D — syslog-ng equivalent of Template A
+### Template D: syslog-ng equivalent of template A
 
 ```syslog-ng
 # /etc/syslog-ng/conf.d/99-cortex.conf
@@ -167,14 +167,14 @@ filter f_not_self {
 log { source(s_src); filter(f_not_self); destination(d_cortex); };
 ```
 
-`flags(syslog-protocol)` forces RFC 5424 framing — preferred over the
+`flags(syslog-protocol)` forces RFC 5424 framing: preferred over the
 syslog-ng legacy format. `s_src` is whatever the host already defines as the
 journald+kernel source (usually `s_src`, sometimes `s_local`).
 
-### Template E — WSL-specific (Tailscale routing)
+### Template E: WSL-specific (Tailscale routing)
 
 WSL2 has its own network namespace and **cannot** reach the Windows host's
-loopback — `127.0.0.1:1514` on WSL is not the cortex host. Two viable
+loopback: `127.0.0.1:1514` on WSL is not the cortex host. Two viable
 options:
 
 1. **Tailscale (recommended).** Install Tailscale inside WSL, join the
@@ -186,8 +186,8 @@ options:
    *.* @@<CORTEX_SERVER_IP>:1514
    ```
 
-2. **WSL eth0 → Windows host IP.** Use the host's LAN IP (which WSL CAN
-   reach via the default route) and forward through Windows. Brittle when
+2. **WSL eth0 to Windows host IP.** Use the host's LAN IP (which WSL CAN
+   reach through the default route) and forward through Windows. Brittle when
    the Windows host's DHCP lease changes; prefer Tailscale.
 
 Prerequisites for either:
@@ -227,7 +227,7 @@ UX for installing the WSS agent on a new host. The agent talks
 long-lived token (BLAKE3-hashed server-side). See
 [`agent-protocol.md`](agent-protocol.md) §3 for the wire-level handshake.
 
-### Step 1 — Server (on `<CORTEX_HOST>`): issue a one-time enrollment token
+### Step 1: server (on `<CORTEX_HOST>`): issue a one-time enrollment token
 
 ```bash
 # Single host
@@ -241,16 +241,16 @@ cortex agent issue --host="$DEV_HOST"
 ```
 
 Token is one-time. The DB row in `agents` has the **hashed** token; the
-plaintext only exists in the operator's clipboard.
+plaintext only exists in the admin's clipboard.
 
-### Step 2 — Target host: install the agent binary
+### Step 2: target host: install the agent binary
 
 The agent ships as the same `cortex` binary that runs on the server, but
-invoked in agent mode (`cortex agent ...`). Install via the homelab's
+called in agent mode (`cortex agent ...`). Install through the homelab's
 preferred mechanism (cargo install, deb, or direct binary drop into
 `/usr/local/bin/syslog`).
 
-### Step 3 — Target host: enroll with the one-time token
+### Step 3: target host: enroll with the one-time token
 
 ```bash
 sudo syslog agent enroll <enrollment_token> --server=wss://syslog.example.invalid/ws/agent
@@ -263,13 +263,13 @@ The enroll subcommand:
 3. On success, the server rotates the token: the enrollment token is
    invalidated and a long-lived credential is issued in the
    `HelloResult` payload (or the server immediately follows with a
-   `config.update` carrying the rotated token — exact mechanism is
+   `config.update` carrying the rotated token, exact mechanism is
    pinned in epic D).
 4. The long-lived token is written to **`/var/lib/syslog-agent/token`**
    with mode `0600`, owner `syslog-agent:syslog-agent`. This path is
-   normative — see `docs/contracts/data-layout.md`.
+   normative: see `docs/contracts/data-layout.md`.
 
-### Step 4 — Target host: install the systemd unit and start
+### Step 4: target host: install the systemd unit and start
 
 Drop the following at `/etc/systemd/system/syslog-agent.service`:
 
@@ -314,7 +314,7 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now syslog-agent
 ```
 
-### Step 5 — Server: verify the new host is active
+### Step 5: server: verify the new host is active
 
 ```bash
 cortex agent list
@@ -375,7 +375,7 @@ ssh "$host" '
 '
 ```
 
-No server-side cleanup required — the host's rows in `logs` will age out via
+No server-side cleanup required: the host's rows in `logs` will age out through
 retention.
 
 ### Agent host
@@ -419,32 +419,32 @@ under "Infrastructure & Deployment". Snapshot at time of writing:
 
 When the agent rollout (Epic A) ships, migrate each Linux host above from
 the rsyslog drop-in to the WSS agent. The rsyslog drop-in stays in place for
-fallback during the cutover, then is removed via §10.
+fallback during the cutover, then is removed through §10.
 
 ## 12. Troubleshooting matrix
 
 | Symptom                                  | Check                                                                                                    |
 | ---------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| No logs from `$host`                     | (a) `ssh "$host" systemctl status rsyslog` — is the daemon running?                                    |
-|                                          | (b) `ssh "$host" sudo rsyslogd -N1` — does the config parse?                                           |
-|                                          | (c) on the server: `sudo tcpdump -ni any port 1514` — are frames arriving?                              |
-|                                          | (d) `cortex hosts` — does `<host>` appear in the known-hosts list at all?                                |
-|                                          | (e) `cortex silent_hosts` — is it a known host that's gone quiet?                                       |
+| No logs from `$host`                     | (a) `ssh "$host" systemctl status rsyslog`: is the daemon running?                                    |
+|                                          | (b) `ssh "$host" sudo rsyslogd -N1`: does the config parse?                                           |
+|                                          | (c) on the server: `sudo tcpdump -ni any port 1514`, are frames arriving?                              |
+|                                          | (d) `cortex hosts`: does `<host>` appear in the known-hosts list at all?                                |
+|                                          | (e) `cortex silent_hosts`: is it a known host that's gone quiet?                                       |
 | Loop / message storm                     | The self-loop filter from §5 is missing or out of order. Inspect `/etc/rsyslog.d/99-cortex.conf`.   |
 | WSL host can't reach `<CORTEX_HOST>`            | Confirm Tailscale up: `tailscale status` inside WSL. Use Template E with the Tailscale IP.               |
-| AppArmor blocks file tail on <EDGE_HOST>     | `sudo aa-status` then `sudo dmesg | grep DENIED` — install the override from §7 and reload.              |
+| AppArmor blocks file tail on <EDGE_HOST>     | `sudo aa-status` then `sudo dmesg | grep DENIED`: install the override from §7 and reload.              |
 | OTLP `/v1/logs` returns 401              | `Authorization: Bearer <CORTEX_TOKEN>` not set or wrong. Check `curl -s http://<server>:3100/health` works without auth, then add the header. |
-| OTLP `/v1/logs` returns 413              | Payload exceeded 4 MiB. Reduce OTel exporter batch size (`OTEL_EXPORTER_OTLP_LOGS_TIMEOUT` / batch size). Note the `Retry-After: 86400` — exporters will back off for a day. |
+| OTLP `/v1/logs` returns 413              | Payload exceeded 4 MiB. Reduce OTel exporter batch size (`OTEL_EXPORTER_OTLP_LOGS_TIMEOUT` / batch size). Note the `Retry-After: 86400`: exporters will back off for a day. |
 | OTLP `/v1/logs` returns 503              | Server ingest channel saturated. Either the listener is offline (check `cortex db status`) or the writer task crashed (check `cortex` container logs). |
 | Agent connects then immediately drops    | Check the WS close code in the agent's logs. `4001` = auth failed, `4002` = revoked, `4000` = handshake timeout, `1009` = oversized frame, `1011` = missed pongs. Each maps to a remediation in `agent-protocol.md` §5. |
-| Agent in `Reconnecting` forever          | Server unreachable, or `protocol_version`/`agent_version` mismatch. Look for `-32003 AgentVersionUnsupported` in the agent log — it carries `data.required_protocol_version`. |
+| Agent in `Reconnecting` forever          | Server unreachable, or `protocol_version`/`agent_version` mismatch. Look for `-32003 AgentVersionUnsupported` in the agent log: it carries `data.required_protocol_version`. |
 
 ## 13. Self-check
 
 - Every host in §11 maps to exactly one template in §6 (or is the server
   itself).
 - The agent enrollment flow in §8 is end-to-end: issue → install → enroll →
-  systemd unit → verify.
+  systemd unit to verify.
 - The self-loop filter in §5 is reproduced verbatim in every rsyslog
   template that forwards `*.*`.
 - Every wire format in §4 either has explicit support or an explicit "no"

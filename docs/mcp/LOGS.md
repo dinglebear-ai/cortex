@@ -4,7 +4,7 @@ created: "2026-07-30"
 updated: "2026-07-30"
 ---
 
-# Logging and Error Handling -- cortex
+# Logging and error handling
 
 ## Log configuration
 
@@ -58,7 +58,7 @@ All log output goes to stdout in human-readable format with timestamps, levels, 
 | Context | Path |
 | --- | --- |
 | Local dev | stdout |
-| Docker | stdout (access via `just logs` or `docker compose logs -f`) |
+| Docker | stdout (access through `just logs` or `docker compose logs -f`) |
 
 There is no file-based logging. Container orchestrators (Docker, Kubernetes) capture stdout logs natively.
 

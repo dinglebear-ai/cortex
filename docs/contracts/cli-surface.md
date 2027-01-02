@@ -1,21 +1,21 @@
 ---
-title: "CLI Surface Contract — `cortex` Subcommands Added by Superpowers Epics"
+title: "CLI Surface Contract: `cortex` Subcommands Added by Superpowers Epics"
 created: 2026-05-16
 updated: 2026-07-30
 ---
 
-# CLI Surface Contract — `cortex` Subcommands Added by Superpowers Epics
+# CLI surface contract: `cortex` subcommands added by superpowers epics
 
 This file is a contract derived from:
 
 - `docs/superpowers/specs/2026-05-16-agent-mode-design.md` §16.7 (agent lifecycle CLI)
 - `docs/superpowers/specs/2026-05-16-api-pollers-design.md` §13 + §14.4 (`pollers reset`, `pollers status`)
-- `docs/superpowers/specs/2026-05-16-digest-notifications-design.md` §12 (digest preview, rules inspection — derived from the MCP actions)
-- `docs/superpowers/specs/2026-05-16-probe-registry-design.md` (probe actions, surfaced via existing CLI wrappers; no new top-level commands except `agent_status` which lives under `cortex agent status` for the central operator view)
+- `docs/superpowers/specs/2026-05-16-digest-notifications-design.md` §12 (digest preview, rules inspection: derived from the MCP actions)
+- `docs/superpowers/specs/2026-05-16-probe-registry-design.md` (probe actions, surfaced through existing CLI wrappers; no new top-level commands except `agent_status` which lives under `cortex agent status` for the central admin view)
 
 Changing it requires updating the spec first.
 
-## 1. Purpose & Pinning
+## 1. Purpose & pinning
 
 `src/cli.rs` already hosts a `clap`-derive standalone CLI for the `cortex` binary. This contract enumerates every new subcommand introduced by the six 2026-05-16 superpowers epics, in the style of that existing surface. All new commands share the existing conventions:
 
@@ -25,7 +25,7 @@ Changing it requires updating the spec first.
 - Environment variables (`CORTEX_*`) take precedence over flags **only for credentials**; for non-credential flags, CLI args override env (per existing `src/config.rs` convention)
 - Help text wraps at 100 columns and references the underlying MCP action when applicable
 
-## 2. New Subcommand Groups
+## 2. New subcommand groups
 
 | Group | Side | Purpose |
 |---|---|---|
@@ -36,9 +36,9 @@ Changing it requires updating the spec first.
 
 Implemented groups use their normal runtime/config gating. The `rules` and `digest` groups above are design-only and are not invokable in current Cortex. In particular, do not enable them with nested notification blocks: `Config::load` rejects `[notifications.digest]` and `[[notifications.rules]]` rather than silently accepting unsupported configuration.
 
-## 3. Server-side vs Client-side Table
+## 3. Server-side vs client-side table
 
-This is the most important table for operators — it disambiguates where each command runs.
+This is the most important table for admins: it disambiguates where each command runs.
 
 | Subcommand | Runs on | Talks to | Notes |
 |---|---|---|---|
@@ -59,9 +59,9 @@ This is the most important table for operators — it disambiguates where each c
 | `cortex digest preview` | planned server surface | planned SQLite + template design | **Not implemented;** would wrap planned MCP `digest_preview`. |
 | `cortex digest send-now` | planned server surface | planned SQLite + Apprise design | **Not implemented;** delivery contract only. |
 
-Whether `cortex agent status` is the server or client form is disambiguated by the binary's runtime context: the client agent binary uses a distinct entrypoint (`bin/cortex-agent` symlinked to the same crate), or — equivalently — `cortex agent status` on a host that has no `/var/lib/syslog-agent/host_id` file produces the server-side view.
+Whether `cortex agent status` is the server or client form is disambiguated by the binary's runtime context: the client agent binary uses a distinct entrypoint (`bin/cortex-agent` symlinked to the same crate), or, equivalently, `cortex agent status` on a host that has no `/var/lib/syslog-agent/host_id` file produces the server-side view.
 
-## 4. Subcommand Specifications
+## 4. Subcommand specifications
 
 ### syslog agent list
 
@@ -71,7 +71,7 @@ cortex agent list [--state <state>] [--json]
 
 List all agents known to the server. Reads from the `agents` table populated by epic A's WS handshake flow.
 
-- `--state <state>`: filter — one of `NeverConnected | Active | Disconnected | Revoked`. Optional.
+- `--state <state>`: filter: one of `NeverConnected | Active | Disconnected | Revoked`. Optional.
 - `--json`: emit JSON array; otherwise a fixed-width table with columns: `HOSTNAME`, `HOST_ID`, `STATE`, `VERSION`, `LAST_HANDSHAKE`, `LAST_SEEN`.
 
 Exit codes: `0` success.
@@ -82,7 +82,7 @@ Exit codes: `0` success.
 cortex agent issue --host <host> [--ttl <duration>] [--json]
 ```
 
-Generate a one-time enrollment token. Inserts a pending row in `agents` with `connection_state=NeverConnected` and the token's BLAKE3 hash. Prints the raw token **once** on stdout — operator must copy it now; the server does not retain it in plaintext.
+Generate a one-time enrollment token. Inserts a pending row in `agents` with `connection_state=NeverConnected` and the token's BLAKE3 hash. Prints the raw token **once** on stdout: admin must copy it now; the server does not retain it in plaintext.
 
 - `--host <host>` (required): the canonical hostname this token will be bound to. Server checks that the hostname is not already `Active` with a different `host_id` (error code 3 if conflict).
 - `--ttl <duration>` (optional, default `15m`): how long the one-time token is valid before its hash is purged from `agents` (a never-claimed token shouldn't sit on disk forever). Parsed by `humantime`.
@@ -96,7 +96,7 @@ Exit codes: `0`, `3` (hostname conflict).
 cortex agent revoke <host_id> [--reason <text>] [--confirm] [--json]
 ```
 
-Revoke a host's tokens. Sets `connection_state=Revoked`, NULLs both `token_hash` columns, and — if the agent is currently `Active` — sends `agent.shutdown { reason: Revoked }` and closes the WS.
+Revoke a host's tokens. Sets `connection_state=Revoked`, NULLs both `token_hash` columns, and, if the agent is currently `Active`, sends `agent.shutdown { reason: Revoked }` and closes the WS.
 
 - `<host_id>` (positional, required): UUID v4 from `agents.host_id`.
 - `--reason <text>` (optional): freeform, recorded in `last_disconnect_reason`.
@@ -160,7 +160,7 @@ Accept a one-time token, perform handshake, store the rotated long-lived token i
 - `--server-url <url>` (optional): defaults to the value in config, or `wss://syslog.example.invalid/ws/agent`.
 - `--host-id <uuid>` (optional): supply an existing host_id; otherwise generate fresh and persist to `/var/lib/syslog-agent/host_id`.
 
-Exit codes: `0`, `1` (bad flags), `2` (handshake failed — token invalid or expired), `3` (host_id already enrolled with a different token).
+Exit codes: `0`, `1` (bad flags), `2` (handshake failed, token invalid or expired), `3` (host_id already enrolled with a different token).
 
 ### syslog agent status (client form)
 
@@ -196,7 +196,7 @@ Per epic C §14.4. Deletes the `(poller, instance)` row from `poller_checkpoints
 - `--source <name>`: one of `unifi` (covers both events + alarms), `adguard`. Exactly one of `--source` or `--all` is required.
 - `--all`: reset every poller.
 
-Exit codes: `0`, `1` (no `--source` or `--all` provided), `3` (unknown source name — matches the global "state error" definition).
+Exit codes: `0`, `1` (no `--source` or `--all` provided), `3` (unknown source name, matches the global "state error" definition).
 
 ### syslog pollers status
 
@@ -273,25 +273,25 @@ Exit codes: `0`, `2` (apprise unreachable; HTTP error code in JSON output).
 - **Color**: respects `NO_COLOR` and `--no-color` per the rest of `src/cli.rs`. JSON output is never colorized.
 - **Inherited flags**: `--config <path>`, `--server-url <url>`, `--db-path <path>` from the existing top-level CLI continue to apply to all new subcommands.
 
-## 6. Cross-Contract Dependencies
+## 6. Cross-contract dependencies
 
 - `cortex agent status` / `agent list` consume the `agents` table from epic A §9.
 - `cortex pollers status` / `pollers reset` consume the `poller_checkpoints` table from epic C §4.
-- **Planned only:** `cortex rules list` / `rules history` / `digest preview` were designed around `docs/contracts/notification-rules.schema.json` and the epic E `alert_state` design; current Cortex exposes none of these CLI commands.
+- **Planned only:** `cortex rules list` / `rules history` / `digest preview` were designed around `docs/contracts/notification-rules.schema.json` and the epic E `alert_state` design; current Cortex offers none of these CLI commands.
 - **Planned only:** those CLI surfaces would wrap the similarly unimplemented MCP actions in `docs/contracts/mcp-actions.md` (`rules_list`, `rules_fire_history`, `alerts_active`, `alerts_ack`, `digest_preview`).
 - `cortex agent run` (client-side) implements the wire protocol defined by `docs/contracts/agent-protocol.md`.
 
-## 7. Locked Ambiguities
+## 7. Locked ambiguities
 
-- **Probe-result CLI wrappers (epic D)**: spec D §9 only defines the MCP actions, leaving open whether each probe action should also get a `cortex probe disk-usage --host <h>` CLI wrapper. **Locked: no per-probe CLI in V1.** Operators script against `cortex mcp-call <action>` (existing) or use the chat-driven MCP tool. Adding per-probe CLI is purely additive and can land in a follow-up without breaking this contract.
-- **`agent status` ambiguity**: a single subcommand serves both server-side and client-side contexts. **Locked: the running binary's environment disambiguates** — presence of `/var/lib/syslog-agent/host_id` plus a configured agent daemon implies client form; absence implies server form (queries DB). An explicit `--server` flag is reserved for future use if the heuristic ever fails.
+- **Probe-result CLI wrappers (epic D)**: spec D §9 only defines the MCP actions, leaving open whether each probe action should also get a `cortex probe disk-usage --host <h>` CLI wrapper. **Locked: no per-probe CLI in V1.** Admins script against `cortex mcp-call <action>` (existing) or use the chat-driven MCP tool. Adding per-probe CLI is purely additive and can land in a follow-up without breaking this contract.
+- **`agent status` ambiguity**: a single subcommand serves both server-side and client-side contexts. **Locked: the running binary's environment disambiguates**, presence of `/var/lib/syslog-agent/host_id` plus a configured agent daemon implies client form; absence implies server form (queries DB). An explicit `--server` flag is reserved for future use if the heuristic ever fails.
 - **`pollers reset` granularity**: spec C §14.4 lists `unifi`, `adguard`, `all` but is silent on whether `unifi` resets events + alarms together. **Locked: `--source unifi` resets BOTH `unifi-events` and `unifi-alarms` instances.** Use the lower-level SQL (`DELETE FROM poller_checkpoints WHERE poller = 'unifi-alarms'`) for surgical resets.
 - **Planned `digest send-now` confirm**: spec E doesn't specify whether `send-now` is dangerous. The design is locked to require `--confirm` before a POST if/when the command is implemented.
 
-## 8. Surface Parity Additions (2026-05-21)
+## 8. Surface parity additions (2026-05-21)
 
 These commands add CLI surface for actions that already existed in MCP and the
-service layer. Pure plumbing — no new behaviour. Added by the surface-parity
+service layer. Pure plumbing, no new behaviour. Added by the surface-parity
 plan (`docs/superpowers/plans/2026-05-21-surface-parity.md`).
 
 | Subcommand | Side | Talks to | Mirrors MCP action |

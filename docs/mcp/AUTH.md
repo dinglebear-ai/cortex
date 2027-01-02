@@ -4,21 +4,21 @@ created: "2026-07-30"
 updated: "2026-07-30"
 ---
 
-# Authentication Reference -- cortex
+# Authentication reference
 
 ## Overview
 
-cortex has a single authentication boundary: MCP clients authenticating to the MCP HTTP server. There is no outbound authentication -- cortex is a self-contained syslog receiver with no upstream API dependency.
+This page is about signing in to `/mcp`. Cortex checks either one fixed token (`CORTEX_TOKEN`), or a sign-in with Google (OAuth), or both. For OAuth, see [OAuth](../OAUTH.md). REST has its own tokens, `CORTEX_API_TOKEN` and `CORTEX_API_ADMIN_TOKEN`: see [Settings](../CONFIG.md).
 
 ## Bearer token
 
-When `CORTEX_TOKEN` is set, all requests to `/mcp` require:
+Once `CORTEX_TOKEN` is set, every request to `/mcp` needs this header:
 
 ```
 Authorization: Bearer {CORTEX_TOKEN}
 ```
 
-Generate a token:
+Make a token:
 
 ```bash
 openssl rand -hex 32
@@ -27,50 +27,31 @@ openssl rand -hex 32
 Set it in `.env`:
 
 ```bash
-CORTEX_TOKEN=<generated-token>
+CORTEX_TOKEN=<the-token>
 ```
 
-`CORTEX_API_TOKEN` is still accepted as a deprecated compatibility alias when `CORTEX_TOKEN` is unset.
+`CORTEX_API_TOKEN` does not work here.
 
-## Authentication middleware
+## Where the check happens
 
-The `require_auth` middleware in `src/mcp/routes.rs` validates inbound tokens:
+`src/mcp.rs` builds an `AuthLayer` from the shared `lab-auth` library and puts it in front of `/mcp`. A request with no token or a wrong one gets HTTP 401 and never reaches the tool.
 
-```
-Request -> require_auth middleware -> Route Handler
-               |
-               v (401)
-         Missing/invalid token
-```
+## Addresses without a token
 
-- Returns HTTP 401 with a JSON-RPC error envelope if the token is missing or incorrect:
+`GET /health` needs no token, so that Docker, Compose and a reverse proxy can check that Cortex runs. It reads from the database and answers `{"status": "ok"}`. `GET /health/full` does need `CORTEX_TOKEN` whenever `/mcp` needs a sign-in.
 
-```json
-{"jsonrpc":"2.0","id":null,"error":{"code":-32001,"message":"unauthorized"}}
-```
+## Running without a sign-in
 
-- Uses `subtle::ConstantTimeEq` for token comparison to prevent timing side-channel attacks
-- Applies to `/mcp` RMCP requests. `/health` is outside MCP auth.
+Cortex starts without a token or OAuth only in these cases:
 
-## Unauthenticated endpoints
+- It listens only on its own machine, which is the default (`127.0.0.1`).
+- `CORTEX_NO_AUTH=true` is set. If other machines can reach Cortex, it also needs `CORTEX_TRUSTED_GATEWAY_NO_AUTH=true`, which says that something in front of it, such as SWAG with Authelia, does the sign-in.
 
-| Endpoint | Method | Purpose |
-| --- | --- | --- |
-| `/health` | GET | Health check -- verifies SQLite connectivity, returns `{"status": "ok"}` |
-
-The health endpoint is intentionally unauthenticated so Docker HEALTHCHECK, docker-compose probes, and SWAG liveness checks can reach it without credentials.
-
-## No-auth mode
-
-When `CORTEX_TOKEN` is not set (the default), the MCP endpoint passes through without authentication. This is acceptable for:
-- LAN-only deployments behind a firewall
-- Deployments behind a reverse proxy that handles its own auth (SWAG with Authelia, Cloudflare Access)
-
-When exposed to the internet or untrusted networks, always set `CORTEX_TOKEN`.
+In any other case Cortex refuses to start. Without a sign-in, everyone who can reach the port can use every action.
 
 ## Plugin userConfig integration
 
-When installed as a Claude Code plugin, the token is managed via `userConfig` in `plugins/install-cortex/.claude-plugin/plugin.json`:
+When installed as a Claude Code plugin, the token is managed through `userConfig` in `plugins/install-cortex/.claude-plugin/plugin.json`:
 
 ```json
 {
@@ -97,7 +78,7 @@ required on loopback binds. Non-loopback binds also require
 
 ## Security practices
 
-- Token comparison is constant-time (`subtle::ConstantTimeEq`) to prevent timing attacks
+- Tokens are compared in constant time (`lab_auth::middleware::tokens_equal`), so the time an answer takes gives nothing away
 - Auth failure logs include HTTP method and path but never the submitted token value
 - No tokens are logged at any log level, including `RUST_LOG=trace`
 - Rotate credentials by updating `.env` and running `just restart`

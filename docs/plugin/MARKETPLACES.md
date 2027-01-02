@@ -12,7 +12,7 @@ license: MIT
 description: Marketplace publishing and registry package reference for cortex.
 -->
 
-# Marketplace Publishing -- cortex
+# Marketplace publishing
 
 Repository-owned packaging surfaces and registry metadata. Public directory acceptance and external marketplace availability are not established by the presence of a manifest.
 
@@ -39,10 +39,10 @@ No Codex plugin manifest is currently shipped from this repo.
 
 No Gemini extension manifest is currently shipped from this repo.
 
-## MCP Registry
+## MCP registry
 
 The repo ships `server.json` for MCP Registry metadata under the
-`ai.dinglebear/cortex` namespace, with DNS verification via the `dinglebear.ai`
+`ai.dinglebear/cortex` namespace, with DNS verification through the `dinglebear.ai`
 domain.
 
 Example registry entry:

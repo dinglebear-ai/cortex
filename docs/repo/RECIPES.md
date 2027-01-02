@@ -21,7 +21,7 @@ Run `just --list` for the current catalog. The root `Justfile` is executable aut
 | Bundle packaging | `just build-mcpb`, `build-mcpb-windows` |
 | Setup helpers | `just setup`, `gen-token`, `install`, `link-bin` |
 
-Bare recipe names in the table are invoked with `just`. `just test` unsets selected ambient auth variables before nextest; coverage also removes an ambient DB-path override. See [CONTRIBUTING.md](../../CONTRIBUTING.md) for the complete local gates.
+Bare recipe names in the table are called with `just`. `just test` unsets selected ambient auth variables before nextest; coverage also removes an ambient DB-path override. See [CONTRIBUTING.md](../../CONTRIBUTING.md) for the complete local gates.
 
 `just dev` starts a service and needs writable storage and valid configuration. Compose lifecycle commands mutate the resolved project; a recipe is not permission to restart a production deployment. Live profiles require their documented prerequisites and, for fleet/provider targets, explicit grants. See [LIVE_QUALIFICATION.md](../LIVE_QUALIFICATION.md).
 

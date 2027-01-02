@@ -4,12 +4,12 @@ created: 2026-05-16
 updated: 2026-08-24
 ---
 
-# HTTP Endpoint Catalog (V1)
+# HTTP endpoint catalog (V1)
 
 ## 1. Purpose & status
 
 This document is the canonical catalog of every HTTP and WebSocket route the
-`cortex` axum server exposes, the auth/CORS/body-limit policy attached to
+`cortex` axum server offers, the auth/CORS/body-limit policy attached to
 each, and the rules under which the surface evolves. It is **normative** for
 any consumer (clients, reverse proxies, monitoring, integration tests).
 
@@ -32,12 +32,12 @@ Cross-references:
 ## 2. Stability tiers
 
 Every route in §4 carries one of these tiers. The tier dictates how the route
-may evolve and what compatibility guarantee operators get.
+may evolve and what compatibility guarantee admins get.
 
 | Tier           | Guarantee                                                                                                                                                                                              |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `stable`       | Committed surface. Method+path is fixed for the major version. Renames or removals require a major version bump on the prefix (e.g. `/v1/logs` → `/v2/logs`) and an overlap window of ≥1 minor release. |
-| `experimental` | May change with one minor release of warning in `CHANGELOG.md`. Consumers should pin server version. Used for routes that exist for operator/diagnostic convenience.                                   |
+| `experimental` | May change with one minor release of warning in `CHANGELOG.md`. Consumers should pin server version. Used for routes that exist for admin/diagnostic convenience.                                   |
 | `internal`     | For `cortex`'s own components (agents, sibling services). External consumers MUST NOT depend on the shape. May change in any release with a CHANGELOG entry.                                       |
 | `deferred`     | Currently returns `404` but the path is **reserved**. Promise: `cortex` will never repurpose a `deferred` path for unrelated semantics. When the feature lands the route is promoted to `stable` or `experimental` without changing path. |
 
@@ -52,18 +52,18 @@ epic, post eng-review):
 | ---------------------- | --------------- | ------------- | ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `OAuth`                | set             | any           | `Mounted { auth_state: Some(_) }`                | OAuth JWT *and* (unless `disable_static_token_with_oauth = true`) the static Bearer token. The static token is the **break-glass path**.                              |
 | `OAuth`                | unset           | any           | `Mounted { auth_state: Some(_) }`                | OAuth JWT only.                                                                                                                                                       |
-| `Bearer`               | set             | any           | `Mounted { auth_state: None }`                   | Static Bearer token only (`Authorization: Bearer <token>` or `X-Mcp-Token: <token>`, compared constant-time via lab-auth's `tokens_equal`).                            |
-| `Bearer`               | unset           | loopback      | `LoopbackDev`                                    | Unauthenticated — the loopback bind *is* the trust boundary. Scope checks are bypassed.                                                                               |
-| `Bearer`               | unset           | non-loopback  | **rejected at startup** (see §9)                 | n/a — process exits.                                                                                                                                                  |
-| any                    | any             | loopback      | `LoopbackDev` when `mcp.no_auth = true`           | Unauthenticated — local development only.                                                                                                                            |
-| any                    | any             | non-loopback  | `TrustedGatewayUnscoped` when `mcp.no_auth = true` and `mcp.trusted_gateway_no_auth = true` | Unauthenticated by cortex. The operator is asserting that an upstream gateway enforces access.                                                                    |
+| `Bearer`               | set             | any           | `Mounted { auth_state: None }`                   | Static Bearer token only (`Authorization: Bearer <token>` or `X-Mcp-Token: <token>`, compared constant-time through lab-auth's `tokens_equal`).                            |
+| `Bearer`               | unset           | loopback      | `LoopbackDev`                                    | Unauthenticated: the loopback bind *is* the trust boundary. Scope checks are bypassed.                                                                               |
+| `Bearer`               | unset           | non-loopback  | **rejected at startup** (see §9)                 | n/a: process exits.                                                                                                                                                  |
+| any                    | any             | loopback      | `LoopbackDev` when `mcp.no_auth = true`           | Unauthenticated: local development only.                                                                                                                            |
+| any                    | any             | non-loopback  | `TrustedGatewayUnscoped` when `mcp.no_auth = true` and `mcp.trusted_gateway_no_auth = true` | Unauthenticated by cortex. The admin is asserting that an upstream gateway enforces access.                                                                    |
 
 Notes:
 
 - "Bearer" header forms accepted: `Authorization: Bearer <token>` and the
   legacy `X-Mcp-Token: <token>` header. Constant-time compared.
-- OAuth flow: discovery via `/.well-known/oauth-authorization-server` and
-  `/.well-known/oauth-protected-resource`, authorization via `/authorize` +
+- OAuth flow: discovery through `/.well-known/oauth-authorization-server` and
+  `/.well-known/oauth-protected-resource`, authorization through `/authorize` +
   Google callback at `/auth/google/callback`, token exchange at `/token`,
   dynamic client registration at `/register`, JWKS at `/jwks`. Once a JWT is
   issued, protected routes accept it as `Authorization: Bearer <jwt>`.
@@ -73,7 +73,7 @@ Notes:
 
 ## 4. Route catalog
 
-The table below is exhaustive — every route mounted by `src/main.rs::serve_mcp`
+The table below is exhaustive: every route mounted by `src/main.rs::serve_mcp`
 appears here, plus every deferred-by-design 404 (which is part of the
 contract, not an accident). "Auth" abbreviations: **none** = no auth check;
 **bearer** = static Bearer token only; **oauth** = OAuth JWT only (when
@@ -84,54 +84,54 @@ the non-loopback safety gate (§9) bars this combo at startup.
 
 | Method+Path                                              | Tier           | Auth                  | Body limit | CORS                       | Rate limit          | Introduced | Source                          | Purpose                                                                                          |
 | -------------------------------------------------------- | -------------- | --------------------- | ---------- | -------------------------- | ------------------- | ---------- | ------------------------------- | ------------------------------------------------------------------------------------------------ |
-| `POST /mcp`                                              | `stable`       | bearer-or-oauth †     | 64 KiB     | configured allowlist       | —                   | 0.1.x      | `mcp/routes.rs::router`         | RMCP Streamable HTTP JSON-RPC ingress; the MCP tool surface.                                     |
-| `GET /mcp`                                               | `stable`       | bearer-or-oauth †     | n/a        | configured allowlist       | —                   | 0.1.x      | `mcp/routes.rs`                 | RMCP requires `405 Method Not Allowed`; if auth is mounted, `401` is returned **first**.         |
-| `DELETE /mcp`                                            | `stable`       | bearer-or-oauth †     | n/a        | configured allowlist       | —                   | 0.1.x      | `mcp/routes.rs`                 | Same as `GET /mcp` — RMCP is stateless. `401` precedes `405` when auth is on.                    |
-| `GET /health`                                            | `stable`       | none                  | n/a        | configured allowlist       | —                   | 0.1.x      | `mcp/routes.rs::health`         | Lightweight DB ping + OTLP/ingest counters. Used by Docker `HEALTHCHECK`, compose, SWAG.         |
-| `POST /v1/logs`                                          | `experimental` | optional-bearer ‡     | 4 MiB      | (no CORS)                  | —                   | 0.11.x     | `otlp.rs::logs_handler`         | OTLP/HTTP log ingest (`ExportLogsServiceRequest` protobuf). Returns `200` on accept, `413+Retry-After: 86400` on oversize, `503 channel_full` on backpressure (§13). |
-| `POST /v1/file-tails`                                    | `experimental` | optional-bearer ‡     | 2 MiB      | (no CORS)                  | —                   | 3.15.x     | `agent_file_tail_ingest.rs`     | Authenticated fleet-agent file-tail batches with identity distinct from network syslog and server-managed tails. |
-| `POST /v1/metrics`                                       | `experimental` | optional-bearer ‡     | 8 MiB      | (no CORS)                  | —                   | 3.14.x     | `otlp/metric_http.rs`           | OTLP/HTTP metric ingest with bounded normalization, idempotent persistence, and protobuf partial-success responses. Three distinct `503` backpressure/unavailable codes — see §13. |
-| `POST /v1/traces`                                        | `experimental` | optional-bearer ‡     | 8 MiB      | (no CORS)                  | —                   | 3.14.x     | `otlp/trace_http.rs`            | OTLP/HTTP trace ingest with bounded normalization, idempotent persistence, and protobuf partial-success responses. Two distinct `503` codes — see §13. |
-| `GET /.well-known/oauth-authorization-server`            | `stable`       | none                  | n/a        | configured allowlist       | —                   | OAuth GA   | `mcp/routes.rs` (lab-auth)      | OAuth 2.1 authorization-server metadata. Mounted **only** when `auth.mode = OAuth`.              |
-| `GET /.well-known/oauth-protected-resource`              | `stable`       | none                  | n/a        | configured allowlist       | —                   | OAuth GA   | `mcp/routes.rs` (lab-auth)      | OAuth 2.1 protected-resource metadata. Same condition.                                            |
-| `GET /mcp/.well-known/oauth-authorization-server`        | `stable`       | none                  | n/a        | configured allowlist       | —                   | OAuth GA   | `mcp/routes.rs`                 | Path-prefixed mirror of the AS discovery doc for clients that probe under `/mcp/`.               |
-| `GET /mcp/.well-known/oauth-protected-resource`          | `stable`       | none                  | n/a        | configured allowlist       | —                   | OAuth GA   | `mcp/routes.rs`                 | Path-prefixed mirror of the protected-resource discovery doc.                                    |
-| `GET /mcp/.well-known/openid-configuration`              | `stable`       | none                  | n/a        | configured allowlist       | —                   | OAuth GA   | `mcp/routes.rs`                 | OpenID Connect discovery alias for the AS metadata document.                                     |
-| `GET /jwks`                                              | `stable`       | none                  | n/a        | configured allowlist       | —                   | OAuth GA   | `mcp/routes.rs` (lab-auth)      | JSON Web Key Set used to verify JWTs issued by cortex. Same condition as discovery.          |
+| `POST /mcp`                                              | `stable`       | bearer-or-oauth †     | 64 KiB     | configured allowlist       | none                   | 0.1.x      | `mcp/routes.rs::router`         | RMCP Streamable HTTP JSON-RPC ingress; the MCP tool surface.                                     |
+| `GET /mcp`                                               | `stable`       | bearer-or-oauth †     | n/a        | configured allowlist       | none                   | 0.1.x      | `mcp/routes.rs`                 | RMCP requires `405 Method Not Allowed`; if auth is mounted, `401` is returned **first**.         |
+| `DELETE /mcp`                                            | `stable`       | bearer-or-oauth †     | n/a        | configured allowlist       | none                   | 0.1.x      | `mcp/routes.rs`                 | Same as `GET /mcp`: RMCP is stateless. `401` precedes `405` when auth is on.                    |
+| `GET /health`                                            | `stable`       | none                  | n/a        | configured allowlist       | none                   | 0.1.x      | `mcp/routes.rs::health`         | Lightweight DB ping + OTLP/ingest counters. Used by Docker `HEALTHCHECK`, compose, SWAG.         |
+| `POST /v1/logs`                                          | `experimental` | optional-bearer ‡     | 4 MiB      | (no CORS)                  | none                   | 0.11.x     | `otlp.rs::logs_handler`         | OTLP/HTTP log ingest (`ExportLogsServiceRequest` protobuf). Returns `200` on accept, `413+Retry-After: 86400` on oversize, `503 channel_full` on backpressure (§13). |
+| `POST /v1/file-tails`                                    | `experimental` | optional-bearer ‡     | 2 MiB      | (no CORS)                  | none                   | 3.15.x     | `agent_file_tail_ingest.rs`     | Authenticated fleet-agent file-tail batches with identity distinct from network syslog and server-managed tails. |
+| `POST /v1/metrics`                                       | `experimental` | optional-bearer ‡     | 8 MiB      | (no CORS)                  | none                   | 3.14.x     | `otlp/metric_http.rs`           | OTLP/HTTP metric ingest with bounded normalization, idempotent persistence, and protobuf partial-success responses. Three distinct `503` backpressure/unavailable codes: see §13. |
+| `POST /v1/traces`                                        | `experimental` | optional-bearer ‡     | 8 MiB      | (no CORS)                  | none                   | 3.14.x     | `otlp/trace_http.rs`            | OTLP/HTTP trace ingest with bounded normalization, idempotent persistence, and protobuf partial-success responses. Two distinct `503` codes: see §13. |
+| `GET /.well-known/oauth-authorization-server`            | `stable`       | none                  | n/a        | configured allowlist       | none                   | OAuth GA   | `mcp/routes.rs` (lab-auth)      | OAuth 2.1 authorization-server metadata. Mounted **only** when `auth.mode = OAuth`.              |
+| `GET /.well-known/oauth-protected-resource`              | `stable`       | none                  | n/a        | configured allowlist       | none                   | OAuth GA   | `mcp/routes.rs` (lab-auth)      | OAuth 2.1 protected-resource metadata. Same condition.                                            |
+| `GET /mcp/.well-known/oauth-authorization-server`        | `stable`       | none                  | n/a        | configured allowlist       | none                   | OAuth GA   | `mcp/routes.rs`                 | Path-prefixed mirror of the AS discovery doc for clients that probe under `/mcp/`.               |
+| `GET /mcp/.well-known/oauth-protected-resource`          | `stable`       | none                  | n/a        | configured allowlist       | none                   | OAuth GA   | `mcp/routes.rs`                 | Path-prefixed mirror of the protected-resource discovery doc.                                    |
+| `GET /mcp/.well-known/openid-configuration`              | `stable`       | none                  | n/a        | configured allowlist       | none                   | OAuth GA   | `mcp/routes.rs`                 | OpenID Connect discovery alias for the AS metadata document.                                     |
+| `GET /jwks`                                              | `stable`       | none                  | n/a        | configured allowlist       | none                   | OAuth GA   | `mcp/routes.rs` (lab-auth)      | JSON Web Key Set used to verify JWTs issued by cortex. Same condition as discovery.          |
 | `GET /authorize`                                         | `stable`       | none                  | n/a        | configured allowlist       | `authorize_rpm` (default 60/min, per process) | OAuth GA   | `mcp/routes.rs` (lab-auth)      | OAuth authorization-request endpoint. Rate-limited.                                              |
-| `GET /auth/google/callback`                              | `stable`       | none                  | n/a        | configured allowlist       | —                   | OAuth GA   | `mcp/routes.rs` (lab-auth)      | Google OIDC redirect URI.                                                                         |
-| `POST /token`                                            | `stable`       | none                  | small §    | configured allowlist       | —                   | OAuth GA   | `mcp/routes.rs` (lab-auth)      | OAuth token-exchange endpoint.                                                                    |
+| `GET /auth/google/callback`                              | `stable`       | none                  | n/a        | configured allowlist       | none                   | OAuth GA   | `mcp/routes.rs` (lab-auth)      | Google OIDC redirect URI.                                                                         |
+| `POST /token`                                            | `stable`       | none                  | small §    | configured allowlist       | none                   | OAuth GA   | `mcp/routes.rs` (lab-auth)      | OAuth token-exchange endpoint.                                                                    |
 | `POST /register`                                         | `stable`       | none                  | small §    | configured allowlist       | `register_rpm` (default 20/min, per process) | OAuth GA   | `mcp/routes.rs` (lab-auth)      | OAuth 2.0 Dynamic Client Registration. Enabled because MCP clients require DCR.                  |
-| `GET /api/search`                                        | `experimental` | bearer-or-oauth †     | n/a        | localhost-only             | —                   | 0.1.x      | `api.rs::search`                | Mounted **only** when `CORTEX_API_ENABLED=true`. Mirrors the `search` MCP action via querystring. |
-| `GET /api/tail`                                          | `experimental` | bearer-or-oauth †     | n/a        | localhost-only             | —                   | 0.1.x      | `api.rs::tail`                  | Same condition. Tail-latest-N rows.                                                              |
-| `GET /api/errors`                                        | `experimental` | bearer-or-oauth †     | n/a        | localhost-only             | —                   | 0.1.x      | `api.rs::errors`                | Same condition. Error rollup.                                                                    |
-| `GET /api/hosts`                                         | `experimental` | bearer-or-oauth †     | n/a        | localhost-only             | —                   | 0.1.x      | `api.rs::hosts`                 | Same condition. Known-hosts list.                                                                |
-| `GET /api/correlate`                                     | `experimental` | bearer-or-oauth †     | n/a        | localhost-only             | —                   | 0.1.x      | `api.rs::correlate`             | Same condition. Window-based event correlation.                                                  |
-| `GET /api/stats`                                         | `experimental` | bearer-or-oauth †     | n/a        | localhost-only             | —                   | 0.1.x      | `api.rs::stats`                 | Same condition. Aggregate counts.                                                                |
-| `GET /api/source-ips`                                    | `experimental` | bearer-or-oauth †     | n/a        | localhost-only             | —                   | 0.27.x     | `api.rs::source_ips`            | Distinct verified source IPs with log and host counts.                                           |
-| `GET /api/timeline`                                      | `experimental` | bearer-or-oauth †     | n/a        | localhost-only             | —                   | 0.27.x     | `api.rs::timeline`              | Bucketed log counts over a time range.                                                           |
-| `GET /api/patterns`                                      | `experimental` | bearer-or-oauth †     | n/a        | localhost-only             | —                   | 0.27.x     | `api.rs::patterns`              | Recurring message templates with frequency counts.                                               |
-| `GET /api/ingest-rate`                                   | `experimental` | bearer-or-oauth †     | n/a        | localhost-only             | —                   | 0.27.x     | `api.rs::ingest_rate`           | Current ingest throughput (1m/5m/15m buckets), optionally broken down by host.                   |
-| `GET /api/get`                                           | `experimental` | bearer-or-oauth †     | n/a        | localhost-only             | —                   | 0.27.x     | `api.rs::get_log`               | Fetch a single log entry by `id`.                                                                |
-| `GET /api/errors/unaddressed`                            | `experimental` | bearer-or-oauth †     | n/a        | localhost-only             | —                   | 0.27.x     | `api.rs::unaddressed_errors`    | List error signatures not yet acknowledged.                                                      |
-| `POST /api/errors/ack`                                   | `experimental` | bearer-or-oauth †     | 64 KiB     | localhost-only             | —                   | 0.27.x     | `api.rs::ack_error`             | Acknowledge an error signature; suppresses it from future alerts. Actor set to `"api"`.          |
-| `POST /api/errors/unack`                                 | `experimental` | bearer-or-oauth †     | 64 KiB     | localhost-only             | —                   | 0.27.x     | `api.rs::unack_error`           | Revoke an acknowledgement so the signature resurfaces. Actor set to `"api"`.                     |
-| `GET /api/notifications/recent`                          | `experimental` | bearer-or-oauth †     | n/a        | localhost-only             | —                   | 0.27.x     | `api.rs::notifications_recent`  | Recent notification firings from `notification_firings` table.                                   |
-| `POST /api/notifications/test`                           | `experimental` | bearer-or-oauth †     | 64 KiB     | localhost-only             | 10/min per actor    | 0.27.x     | `api.rs::notifications_test`    | Send a test notification via the configured Apprise endpoint (SSRF-safe: URLs from server config only). |
-| `WS /ws/agent` (Upgrade)                                 | `deferred`     | first-message token ¶ | 1 KiB pre-hello / 1 MiB per frame post-hello | n/a (subprotocol-gated) | per-agent leaky bucket (`-32030 QuotaExceeded`) | Epic A (`cortex-qgnx`) | `mcp/ws_agent.rs` (planned — **not yet mounted**) | Path reserved. Currently returns `404`. Will carry JSON-RPC 2.0 over WebSocket (`agent.hello`, `logs.push`, `metrics.push`, `agent.heartbeat`, `probe.request/response`, `config.update`, `agent.shutdown`) when Epic A lands. See `agent-protocol.md` for envelopes, methods, error codes. |
-| `* /*` (fallback)                                        | `stable`       | none                  | 64 KiB     | configured allowlist       | —                   | 0.1.x      | `mcp/routes.rs::router` (fallback) | Returns `404 {"error":"not_found"}` for any unmatched path. The 64 KiB body limit applies to the merged MCP router. |
+| `GET /api/search`                                        | `experimental` | bearer-or-oauth †     | n/a        | localhost-only             | none                   | 0.1.x      | `api.rs::search`                | Mounted **only** when `CORTEX_API_ENABLED=true`. Mirrors the `search` MCP action through querystring. |
+| `GET /api/tail`                                          | `experimental` | bearer-or-oauth †     | n/a        | localhost-only             | none                   | 0.1.x      | `api.rs::tail`                  | Same condition. Tail-latest-N rows.                                                              |
+| `GET /api/errors`                                        | `experimental` | bearer-or-oauth †     | n/a        | localhost-only             | none                   | 0.1.x      | `api.rs::errors`                | Same condition. Error rollup.                                                                    |
+| `GET /api/hosts`                                         | `experimental` | bearer-or-oauth †     | n/a        | localhost-only             | none                   | 0.1.x      | `api.rs::hosts`                 | Same condition. Known-hosts list.                                                                |
+| `GET /api/correlate`                                     | `experimental` | bearer-or-oauth †     | n/a        | localhost-only             | none                   | 0.1.x      | `api.rs::correlate`             | Same condition. Window-based event correlation.                                                  |
+| `GET /api/stats`                                         | `experimental` | bearer-or-oauth †     | n/a        | localhost-only             | none                   | 0.1.x      | `api.rs::stats`                 | Same condition. Aggregate counts.                                                                |
+| `GET /api/source-ips`                                    | `experimental` | bearer-or-oauth †     | n/a        | localhost-only             | none                   | 0.27.x     | `api.rs::source_ips`            | Distinct verified source IPs with log and host counts.                                           |
+| `GET /api/timeline`                                      | `experimental` | bearer-or-oauth †     | n/a        | localhost-only             | none                   | 0.27.x     | `api.rs::timeline`              | Bucketed log counts over a time range.                                                           |
+| `GET /api/patterns`                                      | `experimental` | bearer-or-oauth †     | n/a        | localhost-only             | none                   | 0.27.x     | `api.rs::patterns`              | Recurring message templates with frequency counts.                                               |
+| `GET /api/ingest-rate`                                   | `experimental` | bearer-or-oauth †     | n/a        | localhost-only             | none                   | 0.27.x     | `api.rs::ingest_rate`           | Current ingest throughput (1m/5m/15m buckets), optionally broken down by host.                   |
+| `GET /api/get`                                           | `experimental` | bearer-or-oauth †     | n/a        | localhost-only             | none                   | 0.27.x     | `api.rs::get_log`               | Fetch a single log entry by `id`.                                                                |
+| `GET /api/errors/unaddressed`                            | `experimental` | bearer-or-oauth †     | n/a        | localhost-only             | none                   | 0.27.x     | `api.rs::unaddressed_errors`    | List error signatures not yet acknowledged.                                                      |
+| `POST /api/errors/ack`                                   | `experimental` | bearer-or-oauth †     | 64 KiB     | localhost-only             | none                   | 0.27.x     | `api.rs::ack_error`             | Acknowledge an error signature; suppresses it from future alerts. Actor set to `"api"`.          |
+| `POST /api/errors/unack`                                 | `experimental` | bearer-or-oauth †     | 64 KiB     | localhost-only             | none                   | 0.27.x     | `api.rs::unack_error`           | Revoke an acknowledgement so the signature resurfaces. Actor set to `"api"`.                     |
+| `GET /api/notifications/recent`                          | `experimental` | bearer-or-oauth †     | n/a        | localhost-only             | none                   | 0.27.x     | `api.rs::notifications_recent`  | Recent notification firings from `notification_firings` table.                                   |
+| `POST /api/notifications/test`                           | `experimental` | bearer-or-oauth †     | 64 KiB     | localhost-only             | 10/min per actor    | 0.27.x     | `api.rs::notifications_test`    | Send a test notification through the configured Apprise endpoint (SSRF-safe: URLs from server config only). |
+| `WS /ws/agent` (Upgrade)                                 | `deferred`     | first-message token ¶ | 1 KiB pre-hello / 1 MiB per frame post-hello | n/a (subprotocol-gated) | per-agent leaky bucket (`-32030 QuotaExceeded`) | Epic A (`cortex-qgnx`) | `mcp/ws_agent.rs` (planned: **not yet mounted**) | Path reserved. Currently returns `404`. Will carry JSON-RPC 2.0 over WebSocket (`agent.hello`, `logs.push`, `metrics.push`, `agent.heartbeat`, `probe.request/response`, `config.update`, `agent.shutdown`) when Epic A lands. See `agent-protocol.md` for envelopes, methods, error codes. |
+| `* /*` (fallback)                                        | `stable`       | none                  | 64 KiB     | configured allowlist       | none                   | 0.1.x      | `mcp/routes.rs::router` (fallback) | Returns `404 {"error":"not_found"}` for any unmatched path. The 64 KiB body limit applies to the merged MCP router. |
 
 Footnotes:
 
 - **†** "bearer-or-oauth" resolves to one of the four policies in §3 depending
   on env. On `LoopbackDev` the route is effectively `none`. The `/api/*` and
-  `/mcp` surfaces share the same `AuthLayer` construction via
+  `/mcp` surfaces share the same `AuthLayer` construction through
   `mcp::build_auth_layer`.
 - **‡** "optional-bearer": `OtlpState::api_token` is the `mcp.api_token`
   (with `CORTEX_API_TOKEN` accepted as a deprecated alias). When unset
   the route is unauthenticated, but the non-loopback safety gate (§9)
   prevents that state from coexisting with a non-loopback bind without
-  the operator explicitly setting both no-auth gateway flags.
+  the admin explicitly setting both no-auth gateway flags.
 - **§** OAuth token/register payloads are small JSON envelopes; the 64 KiB
   MCP body cap applies (`/token` and `/register` are merged into the MCP
   router before the `RequestBodyLimitLayer`).
@@ -150,8 +150,8 @@ OTel exporters back off for a day instead of retrying immediately.
 | Surface                                                | Limit  | Source                                       | On overflow                                   |
 | ------------------------------------------------------ | ------ | -------------------------------------------- | --------------------------------------------- |
 | Merged MCP router (`/mcp`, `/health`, OAuth, fallback) | 64 KiB | `mcp/routes.rs::MCP_BODY_LIMIT_BYTES`         | `413` (no `Retry-After`)                       |
-| Non-MCP API (`/api/*`) — `GET` routes                 | n/a    | All GET endpoints use querystring only.       | n/a                                            |
-| Non-MCP API (`/api/*`) — `POST` routes                | 64 KiB | `POST /api/errors/ack`, `POST /api/errors/unack`, `POST /api/notifications/test` | `413` (no `Retry-After`) |
+| Non-MCP API (`/api/*`): `GET` routes                 | n/a    | All GET endpoints use querystring only.       | n/a                                            |
+| Non-MCP API (`/api/*`): `POST` routes                | 64 KiB | `POST /api/errors/ack`, `POST /api/errors/unack`, `POST /api/notifications/test` | `413` (no `Retry-After`) |
 | OTLP logs (`/v1/logs`)                                  | 4 MiB  | `otlp.rs::OTLP_BODY_LIMIT_BYTES`              | `413 + Retry-After: 86400`                     |
 | OTLP traces/metrics (`/v1/traces`, `/v1/metrics`)       | 8 MiB  | `otlp.rs::OTLP_SIGNAL_BODY_LIMIT_BYTES`       | `413 + Retry-After: 86400`                     |
 | `/ws/agent` pre-handshake                              | 1 KiB  | `agent-protocol.md` §2                        | WS close `4000` (handshake timeout)            |
@@ -193,9 +193,9 @@ carries its own per-agent leaky-bucket budget (`-32030 QuotaExceeded`) inside
 ## 8. Versioning policy
 
 - `/mcp` is **unversioned at the path**. The MCP protocol itself carries
-  versioning via its JSON-RPC envelopes. A future incompatible MCP transport
-  would land at `/mcp/v2` as a **sibling** route — never gated by request
-  header — so old clients keep working until the deprecation window closes.
+  versioning through its JSON-RPC envelopes. A future incompatible MCP transport
+  would land at `/mcp/v2` as a **sibling** route, never gated by request
+  header, so old clients keep working until the deprecation window closes.
 - `/v1/logs` is **path-versioned**. A future `/v2/logs` is a sibling, never a
   drop-in replacement. `v1` remains accepted for ≥1 minor release after
   `v2` is GA.
@@ -217,19 +217,19 @@ binding the listener**. The HTTP server never comes up.
 Three blocked combinations:
 
 1. `auth.mode = OAuth` **and** `api_token` unset **and** bind is non-loopback
-   — rejected because OTLP `/v1/logs` only supports the static Bearer token
+  : rejected because OTLP `/v1/logs` only supports the static Bearer token
    today, so allowing it would expose unauthenticated OTLP writes on a
    public address.
 2. `auth.mode = Bearer` **and** `api_token` unset **and** bind is non-loopback
-   — rejected because no auth is configured and the bind is publicly
+  : rejected because no auth is configured and the bind is publicly
    reachable.
 3. Either of the above can be overridden by `CORTEX_NO_AUTH=true` plus
-   `CORTEX_TRUSTED_GATEWAY_NO_AUTH=true`. The operator is asserting that
+   `CORTEX_TRUSTED_GATEWAY_NO_AUTH=true`. The admin is asserting that
    an upstream gateway (typically SWAG with Authelia) enforces access for all
    mounted routes.
 
-Additionally, when `/v1/logs` is mounted **without** a token on a non-loopback
-bind (which is only reachable via the trusted-gateway no-auth path), `main.rs`
+Also, when `/v1/logs` is mounted **without** a token on a non-loopback
+bind (which is only reachable through the trusted-gateway no-auth path), `main.rs`
 logs a `WARN` with the exact bind address and a pointer to set
 `CORTEX_TOKEN`. The server still starts.
 
@@ -254,46 +254,46 @@ to cortex on its plaintext bind. SWAG MUST:
 
 The agent talks `wss://syslog.example.invalid/ws/agent`. Loopback `ws://` is only
 permitted when `agent.allow_insecure = true` (refused if bind is
-non-loopback) — see `agent-protocol.md` §2.
+non-loopback): see `agent-protocol.md` §2.
 
 ## 11. Self-check
 
 - Every route mounted by `main.rs::serve_mcp` is in §4, including the OTLP
   signal handlers and the fallback handler.
 - Every authenticated route's auth column references the policy matrix
-  in §3 — no route exposes a one-off auth scheme.
+  in §3, no route offers a one-off auth scheme.
 - Every body limit visible in code (`MCP_BODY_LIMIT_BYTES`,
   `OTLP_BODY_LIMIT_BYTES`, `OTLP_SIGNAL_BODY_LIMIT_BYTES`, agent pre-hello /
   per-frame caps) appears in §5.
 - The non-loopback safety gate in §9 matches the three branches in
   `validate_auth_config`.
 - `/ws/agent` is listed with a pointer to the wire-level contract in
-  `agent-protocol.md` — this file does not duplicate that contract.
+  `agent-protocol.md`: this file does not duplicate that contract.
 - Every `503` an OTLP handler can return appears in §13 with its `error`
   code, its `retryable` value, and its `Retry-After` header (or the explicit
   absence of one).
 
 ## 12. Surprise audit
 
-Notes for operators on auth requirements that may not be obvious from a
+Notes for admins on auth requirements that may not be obvious from a
 quick read:
 
 - `GET /mcp` and `DELETE /mcp` exist only because RMCP's stateless transport
   requires `405 Method Not Allowed`. **The 401-before-405 ordering is
-  intentional** — clients probing for the right HTTP verb without credentials
+  intentional**: clients probing for the right HTTP verb without passwords or keys
   must learn auth is required before they learn the verb is wrong.
 - `/v1/logs` accepts payloads even when `api_token` is unset, but the
   non-loopback safety gate (§9) makes that combination impossible on a
   public bind without both no-auth gateway flags. The combination
-  "unauthenticated `/v1/logs` on `0.0.0.0`" is therefore an explicit operator
+  "unauthenticated `/v1/logs` on `0.0.0.0`" is therefore an explicit admin
   choice, not an oversight.
 - `/api/*` uses a **separate** bearer token from `/mcp`. The `/api/*` gate
   is `CORTEX_API_TOKEN` (env var for `[api].api_token`), which is distinct
-  from `CORTEX_TOKEN` (the MCP + OTLP token). Operators setting up
+  from `CORTEX_TOKEN` (the MCP + OTLP token). Admins setting up
   monitoring against `/api/stats` must provision `CORTEX_API_TOKEN`; the
-  MCP token alone is not sufficient. Both tokens pass through the same
+  MCP token alone is not enough. Both tokens pass through the same
   `AuthLayer` construction mechanism, but they are distinct secrets.
-- `/register` is a public, unauthenticated endpoint **by design** — OAuth
+- `/register` is a public, unauthenticated endpoint **by design**: OAuth
   2.0 Dynamic Client Registration is how MCP clients self-onboard. The
   `register_rpm` knob is the mitigation against abuse.
 
@@ -306,18 +306,18 @@ conditions. All six carry a JSON body of the shape:
 {"error": "<code>", "retryable": <bool>}
 ```
 
-`retryable` is present on **every** `503` this surface emits, and it — not the
-status code, and not the presence of `Retry-After` — is the discriminator a
+`retryable` is present on **every** `503` this surface emits, and it (not the
+status code, and not the presence of `Retry-After`) is the discriminator a
 client should branch on. The codes are stable identifiers; the enum backing
 them is `otlp::error::OtlpError` in `src/otlp/error.rs`.
 
 | Route | `error` | `retryable` | `Retry-After` | Condition |
 | --- | --- | --- | --- | --- |
-| `POST /v1/logs` | `channel_full` | `true` | `1` | The ingest channel cannot accept the batch. Pre-flight capacity check, so the whole request is rejected — nothing was partially queued. |
-| `POST /v1/metrics` | `metric_ingest_unavailable` | `false` | — | Agent Observatory metric ingest is not configured on this process. Fixed for the process lifetime; retrying cannot help. |
+| `POST /v1/logs` | `channel_full` | `true` | `1` | The ingest channel cannot accept the batch. Pre-flight capacity check, so the whole request is rejected: nothing was partially queued. |
+| `POST /v1/metrics` | `metric_ingest_unavailable` | `false` | none | Agent Observatory metric ingest is not configured on this process. Fixed for the process lifetime; retrying cannot help. |
 | `POST /v1/metrics` | `metric_storage_blocked` | `true` | `1` | The storage budget has write-blocked persistence (`storage.max_db_size_mb` / `min_free_disk_mb`). Clears when retention or the disk guardrail recovers space. |
 | `POST /v1/metrics` | `metric_storage_unavailable` | `true` | `1` | The DB connection pool did not yield a connection before its timeout; the points never reached SQLite. |
-| `POST /v1/traces` | `trace_ingest_unavailable` | `false` | — | Agent Observatory trace ingest is not configured on this process. Fixed for the process lifetime. |
+| `POST /v1/traces` | `trace_ingest_unavailable` | `false` | none | Agent Observatory trace ingest is not configured on this process. Fixed for the process lifetime. |
 | `POST /v1/traces` | `trace_storage_unavailable` | `true` | `1` | The DB connection pool did not yield a connection before its timeout; the spans never reached SQLite. |
 
 Rules this table encodes:
@@ -332,7 +332,7 @@ Rules this table encodes:
 - **Storage-budget write-block is reported differently per signal.**
   `/v1/metrics` returns the `metric_storage_blocked` `503` above.
   `/v1/traces` instead returns `200` with `rejected_spans` set in the OTLP
-  `ExportTracePartialSuccess` — a *permanent* rejection in OTLP terms, so the
+  `ExportTracePartialSuccess`: a *permanent* rejection in OTLP terms, so the
   exporter drops rather than retries. Only the pool-timeout case on
   `/v1/traces` asks the exporter to retry.
 - **OTLP/HTTP exporters only retry `429`, `502`, `503`, and `504`.** That is
@@ -344,9 +344,9 @@ documented in [`heartbeat-telemetry.md`](heartbeat-telemetry.md) §10. It
 carries `Retry-After` for the same reason but is not part of the OTLP
 `retryable` contract above.
 
-## Surface Parity Additions (2026-05-21)
+## Surface parity additions (2026-05-21)
 
-These routes mirror existing MCP actions through the REST surface — pure
+These routes mirror existing MCP actions through the REST surface: pure
 plumbing, no new behaviour. All require the standard bearer token.
 
 | Method | Path | Body / Query | Service method |

@@ -4,9 +4,9 @@ created: 2026-05-16
 updated: 2026-07-30
 ---
 
-# `source_kind` Enumeration & `source_ip` URI Scheme Contract
+# `source_kind` enumeration & `source_ip` URI scheme contract
 
-**Status:** Contract — source of truth
+**Status:** Contract, source of truth
 **Date:** 2026-05-16
 **Pinning header:**
 
@@ -24,7 +24,7 @@ is not indexed separately today. It does not currently support `agent`,
 
 ---
 
-## 1. Background — the casing drift
+## 1. Background: the casing drift
 
 Three different spellings of `source_kind` are in flight across the corpus:
 
@@ -40,7 +40,7 @@ This contract reconciles all five.
 
 ---
 
-## 2. Locked decision — kebab-case for the wire
+## 2. Locked decision: kebab-case for the wire
 
 `source_kind` values are written **kebab-case** everywhere they appear at the
 "wire" boundary: in `metadata_json.source_kind`, in `source_ip` URI schemes
@@ -54,7 +54,7 @@ notification rule matchers, and in incident-card payloads.
    kebab-case strings in `metadata_json` and Docker-derived `source_ip`
    paths (`docker://host/container/stream`).
 2. URI scheme tokens (`syslog-udp://`, `docker-event://`, `adguard://`) are
-   naturally kebab-case — `_` is uncommon in URI schemes (RFC 3986 allows
+   naturally kebab-case: `_` is uncommon in URI schemes (RFC 3986 allows
    it but real-world deployments do not).
 3. Aligning Rust enum serde to kebab-case is a one-line change; renaming
    4.9M rows is not.
@@ -70,7 +70,7 @@ land this contract.
 ## 3. Closed enumeration
 
 The value set is **closed**. Adding a new ingest source requires registering
-a new row here AND a new URI scheme in §4 — pick a name that does not
+a new row here AND a new URI scheme in §4: pick a name that does not
 collide. Adding a variant is additive (rule engines treat unknown values as
 no-match, §7). Renaming an existing value is a major version bump.
 
@@ -79,7 +79,7 @@ no-match, §7). Renaming an existing value is a major version bump.
 | `syslog-udp` | `src/syslog/listener.rs` UDP path | RFC 3164/5424 over UDP `:1514` |
 | `syslog-tcp` | `src/syslog/listener.rs` TCP path | RFC 3164/5424 over TCP `:1514` |
 | `agent` | `src/mcp/ws_agent/*` (epic A) | JSON-RPC 2.0 over WSS from the `cortex agent` binary on each host |
-| `docker-stream` | `src/docker_ingest/parser.rs::log_output_to_entry` | Container stdout/stderr via Docker socket proxy |
+| `docker-stream` | `src/docker_ingest/parser.rs::log_output_to_entry` | Container stdout/stderr through Docker socket proxy |
 | `docker-event` | `src/docker_ingest/parser.rs::docker_event_to_entry` | Docker lifecycle events from the `/events` stream |
 | `otlp` | `src/otlp.rs` | OpenTelemetry logs received on `/v1/logs` |
 | `unifi-api` | UniFi poller (epic C `cortex-awvr`) | UniFi controller events + alarms poller |
@@ -99,7 +99,7 @@ no-match, §7). Renaming an existing value is a major version bump.
   **not a member**. It always splits into `syslog-udp` and `syslog-tcp`.
   The UDP/TCP distinction is operationally meaningful (TCP is reliable,
   UDP is fire-and-forget) and the listener already knows which one it is
-  by the time it produces a row — there is no cost to keeping them apart.
+  by the time it produces a row: there is no cost to keeping them apart.
 
 ---
 
@@ -107,7 +107,7 @@ no-match, §7). Renaming an existing value is a major version bump.
 
 `source_ip` is the URI-style source identity for each row (see
 `log-row-shape.md` §4). The **scheme** of the URI determines the
-`source_kind` uniquely — this is how `source_kind` is reconstructed when
+`source_kind` uniquely: this is how `source_kind` is reconstructed when
 needed (it is not stored as a column on `logs`; see `log-row-shape.md` §3).
 
 Every value MUST parse with `url::Url::parse`; path segments are
@@ -130,11 +130,11 @@ percent-encoded as required.
 
 ### Notes on the `agent://` authority
 
-The authority portion of `agent://` is the agent's **`host_id`** — the
+The authority portion of `agent://` is the agent's **`host_id`**: the
 UUIDv4 the agent generates on first run and persists to
 `/var/lib/syslog-agent/host_id` (per agent-mode spec §5 / §6.2). It is
 **not** the same as the `hostname` field on the `logs` row; the hostname
-is operator-visible and can change without re-registration, the `host_id`
+is admin-visible and can change without re-registration, the `host_id`
 cannot.
 
 ### `unifi-api` site-id path
@@ -156,20 +156,20 @@ is dropped from the URI to keep the scheme stable across all adguard rows
 (easier to dedupe; lets the retention selector match the prefix without
 a path component) and to avoid leaking the client IP into a column that
 flows through every log surface. Per-client filters use
-`metadata_json.adguard.client` via the rule-engine field resolver
+`metadata_json.adguard.client` through the rule-engine field resolver
 (metadata-json-shape.md §6).
 
 ---
 
-## 5. Dispatch implications — where `source_kind` is consulted
+## 5. Dispatch implications: where `source_kind` is consulted
 
-Code paths that key off `source_kind` (directly or via `source_ip`
+Code paths that key off `source_kind` (directly or through `source_ip`
 scheme reconstruction):
 
 1. **Parser dispatch** (enrichment-framework spec §4, lines 124–138).
    The dispatcher branches on `source_kind` first:
    - `docker-stream` → parser chosen by container_name → app_name →
-     compose_service (Docker is authoritative; operators rename
+     compose_service (Docker is authoritative; admins rename
      containers).
    - `docker-event` → always the `docker-event` parser.
    - `syslog-udp` / `syslog-tcp` → `app_name` exact match,
@@ -187,14 +187,14 @@ scheme reconstruction):
      writes scrubbed command rows and structured metadata directly.
 
 2. **Retention selector** (`runtime.rs` line 58 / spec C §5 storage
-   projection). AdGuard rows tagged via the `adguard-*` prefix get a
+   projection). AdGuard rows tagged through the `adguard-*` prefix get a
    hardcoded 7-day retention floor; the prefix is recognised from
    `app_name` today but the dispatcher SHOULD also accept rows where
    `source_kind == "adguard-api"` once the poller lands.
 
 3. **Agent vs non-agent silent-host logic** (agent-mode spec §7.3,
    §12). The MCP `silent_hosts` action excludes hosts whose latest row
-   has `source_kind == "agent"` — those hosts have their own connection
+   has `source_kind == "agent"`: those hosts have their own connection
    liveness signal (`agents.connection_state == 'Active'`) and should
    not be flagged as silent based on log volume.
 
@@ -207,8 +207,8 @@ scheme reconstruction):
    stream filter `source_kind = 'agent'`.
 
 5. **Rule-engine matchers** (notification-rules.schema.json `match`
-   clause). A rule can match on `source_kind` via the `field_eq`
-   operator: `field_eq = { source_kind = "docker-event" }`. The value
+   clause). A rule can match on `source_kind` through the `field_eq`
+   comparison: `field_eq = { source_kind = "docker-event" }`. The value
    on the row's side comes from `metadata_json.source_kind` (always
    written per metadata-json-shape.md §3); the kebab-case spelling
    here matches.
@@ -239,19 +239,19 @@ scheme reconstruction):
 
 | File | Drift | Status |
 |---|---|---|
-| `docs/contracts/parser-trait.rs` line 52 | `#[serde(rename_all = "snake_case")]` on `SourceKind` | ✅ **RESOLVED** (bead `cortex-s6et`) — `rename_all = "kebab-case"` |
-| `docs/contracts/parser-trait.rs` lines 40–60 | Comment lists snake_case forms | ✅ **RESOLVED** (bead `cortex-s6et`) — doc comments updated to kebab-case |
-| `docs/contracts/parser-trait.rs` line 53 | Enum variant `Syslog` (no UDP/TCP distinction) | ✅ **RESOLVED** (bead `cortex-s6et`) — split into `SyslogUdp` and `SyslogTcp` + `is_syslog()` helper + `as_str()` method |
-| `docs/superpowers/specs/2026-05-16-agent-mode-design.md` §12 | Lists `docker-ingest` as a member | ✅ **RESOLVED** (bead `cortex-s6et`) — replaced with `docker-stream` + `docker-event`; `unifi-api` and `adguard-api` added |
-| `docs/superpowers/specs/2026-05-16-enrichment-framework-design.md` §3 / §4 | Uses bare `cortex` and `_`-style names | ✅ **RESOLVED** (bead `cortex-s6et`) — dispatch matrix rewritten in kebab-case with UDP/TCP rows merged via `app_name`-only dispatch (transport tag lives in `source_kind`/`source_ip`) |
-| `docs/contracts/log-row-shape.md` §4 line 88 | `unifi://<controller_host>/site/<site_id>` | ✅ **RESOLVED** (bead `cortex-s6et`) — path dropped; v1 single-site |
-| `docs/contracts/log-row-shape.md` §4 line 89 | `adguard://<adguard_host>/<client_ip_or_name>` | ✅ **RESOLVED** (bead `cortex-s6et`) — path dropped; per-client filtering uses `metadata_json.adguard.client` |
-| `docs/contracts/metadata-json-shape.md` §3 line 46 | Used `docker_stream` (snake_case) for ingest envelope | ✅ **RESOLVED** (bead `cortex-s6et`) — rewritten to `docker-stream` / `docker-event` kebab forms |
-| `src/syslog/listener.rs` | Today's UDP/TCP listener may not yet write the kebab-case `source_kind` to `metadata_json` | ⏳ **DEFERRED** — implementation work for epic B (`cortex-1wjr`). When migration 10 lands, listener populates `metadata_json.source_kind` to `"syslog-udp"` or `"syslog-tcp"` based on transport. |
-| `src/db/models.rs` | `LogBatchEntry` doc comment lists URI patterns | ✅ No change needed — already kebab. |
+| `docs/contracts/parser-trait.rs` line 52 | `#[serde(rename_all = "snake_case")]` on `SourceKind` | ✅ **RESOLVED** (bead `cortex-s6et`): `rename_all = "kebab-case"` |
+| `docs/contracts/parser-trait.rs` lines 40–60 | Comment lists snake_case forms | ✅ **RESOLVED** (bead `cortex-s6et`): doc comments updated to kebab-case |
+| `docs/contracts/parser-trait.rs` line 53 | Enum variant `Syslog` (no UDP/TCP distinction) | ✅ **RESOLVED** (bead `cortex-s6et`): split into `SyslogUdp` and `SyslogTcp` + `is_syslog()` helper + `as_str()` method |
+| `docs/superpowers/specs/2026-05-16-agent-mode-design.md` §12 | Lists `docker-ingest` as a member | ✅ **RESOLVED** (bead `cortex-s6et`): replaced with `docker-stream` + `docker-event`; `unifi-api` and `adguard-api` added |
+| `docs/superpowers/specs/2026-05-16-enrichment-framework-design.md` §3 / §4 | Uses bare `cortex` and `_`-style names | ✅ **RESOLVED** (bead `cortex-s6et`): dispatch matrix rewritten in kebab-case with UDP/TCP rows merged through `app_name`-only dispatch (transport tag lives in `source_kind`/`source_ip`) |
+| `docs/contracts/log-row-shape.md` §4 line 88 | `unifi://<controller_host>/site/<site_id>` | ✅ **RESOLVED** (bead `cortex-s6et`): path dropped; v1 single-site |
+| `docs/contracts/log-row-shape.md` §4 line 89 | `adguard://<adguard_host>/<client_ip_or_name>` | ✅ **RESOLVED** (bead `cortex-s6et`): path dropped; per-client filtering uses `metadata_json.adguard.client` |
+| `docs/contracts/metadata-json-shape.md` §3 line 46 | Used `docker_stream` (snake_case) for ingest envelope | ✅ **RESOLVED** (bead `cortex-s6et`): rewritten to `docker-stream` / `docker-event` kebab forms |
+| `src/syslog/listener.rs` | Today's UDP/TCP listener may not yet write the kebab-case `source_kind` to `metadata_json` | ⏳ **DEFERRED**: implementation work for epic B (`cortex-1wjr`). When migration 10 lands, listener populates `metadata_json.source_kind` to `"syslog-udp"` or `"syslog-tcp"` based on transport. |
+| `src/db/models.rs` | `LogBatchEntry` doc comment lists URI patterns | ✅ No change needed: already kebab. |
 
 Per agent-mode spec §12, a `source_kind` column on `logs` is proposed
-(`source_kind TEXT NOT NULL DEFAULT 'syslog-udp'`) — but `log-row-shape.md`
+(`source_kind TEXT NOT NULL DEFAULT 'syslog-udp'`), but `log-row-shape.md`
 locks this OUT (`source_kind` lives in `metadata_json` only, reconstructed
 from `source_ip` scheme). This contract sides with `log-row-shape.md`.
 The agent-mode spec §12 column proposal SHOULD be dropped during
@@ -274,12 +274,12 @@ MUST tolerate unknown values:
   predicate against a row whose `source_kind` is `"agent"` evaluates
   **false**.
 - Unknown variants are logged at `trace` level by the dispatcher, not
-  warned — a future variant arriving in production rows from a
+  warned: a future variant arriving in production rows from a
   newer-version agent must not spam the server log.
 
 ---
 
-## 8. Self-check — every reference in the corpus is covered
+## 8. Self-check: every reference in the corpus is covered
 
 Cross-checked against:
 
@@ -295,8 +295,8 @@ Cross-checked against:
 - log-row-shape.md §3: all 8 values match this contract verbatim.
 - parser-trait.rs `SourceKind` enum: 7 variants covered after the
   required `Syslog → SyslogUdp/SyslogTcp` split.
-- notification-rules.schema.json: rules match on `source_kind` via
-  `field_eq` / `field_in`; the operator-side value set is what this
+- notification-rules.schema.json: rules match on `source_kind` through
+  `field_eq` / `field_in`; the admin-side value set is what this
   contract defines.
 - mcp-actions.md: no direct `source_kind` enumeration; filters flow
   through `field_eq` like any other field.
@@ -323,7 +323,7 @@ into `metadata_json` (setting the denormalised `metadata_json.source_kind`
 to `agent-docker`) and strips from `message`.
 
 **Trust boundary:** the marker rides the unauthenticated syslog message
-body, so the payload is sender-controlled — without a source gate, any
+body, so the payload is sender-controlled, without a source gate, any
 port-1514 sender can forge agent-docker identity (same spoofing class as
 the CEF `UNIFIdeviceName` gotcha; `source_ip` is the only network-verified
 identity). Mitigations in receiver enrichment
@@ -333,7 +333,7 @@ identity). Mitigations in receiver enrichment
   overwrites keys already present in `metadata_json`, and
   `metadata_json.source_kind` is set from the receiver's constant, never
   from the payload.
-- Operators MUST set `agent_docker_source_prefixes` (config.toml
+- Admins MUST set `agent_docker_source_prefixes` (config.toml
   `[enrichment]`, env `CORTEX_AGENT_DOCKER_SOURCE_PREFIXES`, comma-separated
   exact IPs or `10.0.0.`-style subnet prefixes) to the hosts that actually
   run the cortex agent. **The gate is fail-closed:** when the list is empty
@@ -346,12 +346,12 @@ identity). Mitigations in receiver enrichment
   `2001:db8::1`, exact-host match) or a **dot-terminated partial IPv4
   quad** (`100.64.0.`, subnet-prefix match). A partial quad without its
   trailing dot (`100.64.0`) is treated as an exact-host literal that
-  matches nothing — the failure mode silently disables all agent-docker
+  matches nothing: the failure mode silently disables all agent-docker
   extraction. Config load warns about entries with any other shape.
 - IPv6 sources are supported for **exact-host entries only**: the source
   address (including bracketed `[2001:db8::1]:514` forms) is parsed and
   compared as an address, so non-canonical spellings still match. There
-  is no IPv6 subnet-prefix form — the dot-terminated prefix syntax is
+  is no IPv6 subnet-prefix form: the dot-terminated prefix syntax is
   IPv4-only.
 
 Canonical resolver proof must use `agent-docker` structured metadata.

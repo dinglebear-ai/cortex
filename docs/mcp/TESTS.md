@@ -4,7 +4,7 @@ created: "2026-07-30"
 updated: 2026-09-30
 ---
 
-# Testing Guide -- cortex
+# Testing guide
 
 ## Unit tests
 
@@ -209,7 +209,7 @@ curl -s -X POST http://localhost:3100/mcp \
 
 ## CI configuration
 
-Tests run automatically in CI via GitHub Actions:
+Tests run automatically in CI through GitHub Actions:
 
 ```yaml
 # .github/workflows/ci.yml

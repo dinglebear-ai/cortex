@@ -4,11 +4,11 @@ created: 2026-05-16
 updated: 2026-08-24
 ---
 
-# Runtime Lifecycle Contract (V1)
+# Runtime lifecycle contract (V1)
 
 ## 1. Purpose & status
 
-Contract derived from `src/main.rs` (CLI mode dispatch, `serve_mcp`, `shutdown_signal`), `src/runtime.rs` (`RuntimeCore`, `MaintenanceHandles`, `build_auth_policy`), `src/mcp/routes.rs::health`, and `src/observability.rs::RuntimeObservabilitySnapshot`. It pins the operator-visible process contract: which CLI mode does what, which signals are honored, how the server shuts down, the shape of `/health`, and the exit-code matrix.
+Contract derived from `src/main.rs` (CLI mode dispatch, `serve_mcp`, `shutdown_signal`), `src/runtime.rs` (`RuntimeCore`, `MaintenanceHandles`, `build_auth_policy`), `src/mcp/routes.rs::health`, and `src/observability.rs::RuntimeObservabilitySnapshot`. It pins the admin-visible process contract: which CLI mode does what, which signals are honored, how the server shuts down, the shape of `/health`, and the exit-code matrix.
 
 Anyone wiring `cortex` into `systemd`, Docker, Kubernetes, or a Compose-managed deployment should be able to write correct probes, restart policies, and graceful-stop timeouts from this document alone.
 
@@ -18,11 +18,11 @@ Companion contracts: `docs/contracts/config-schema.md` (knobs that drive these m
 
 | Invocation | Mode | Starts | Skips | Use when |
 |---|---|---|---|---|
-| `cortex` (no args) or `cortex serve mcp` | **ServeMcp** | UDP+TCP syslog listeners, batch writer, retention task, storage-budget task, docker-ingest tasks (when enabled), HTTP MCP server on `[mcp].port`, OTLP HTTP/protobuf `/v1/logs` (4 MiB), `/v1/metrics` (8 MiB), and `/v1/traces` (8 MiB) mounts, optional non-MCP `/api` mount | — | Production daemon — the one host per fleet that ingests and stores logs. |
+| `cortex` (no args) or `cortex serve mcp` | **ServeMcp** | UDP+TCP syslog listeners, batch writer, retention task, storage-budget task, docker-ingest tasks (when enabled), HTTP MCP server on `[mcp].port`, OTLP HTTP/protobuf `/v1/logs` (4 MiB), `/v1/metrics` (8 MiB), and `/v1/traces` (8 MiB) mounts, optional non-MCP `/api` mount | none | Production daemon: the one host per fleet that ingests and stores logs. |
 | `cortex mcp` | **StdioMcp** | RMCP stdio transport bound to the same SQLite store (read-mostly query path) | All listeners; no HTTP port is bound; auth policy is forced to `LoopbackDev` (process isolation is the trust boundary) | Wiring `cortex` into an MCP client (Claude Code plugin, Codex) on a query-only client host. |
 | `cortex setup [check\|repair\|doctor\|ai-index-timer …]` | **Setup** | One-shot setup phases (write `~/.cortex/.env`, render compose, install systemd timers, etc.) | Never binds listeners; never starts maintenance tasks | First-run install, plugin hook reruns, dev-mode rewires. |
 | `cortex doctor [binary] [--json]` | **Doctor** | One-shot health audit (setup, compose, binary, AI transcripts) | Never binds listeners | Diagnostics / smoke checks. |
-| `cortex search\|tail\|errors\|hosts\|sessions\|ai\|correlate\|stats\|db\|compose` | **Cli** | Single query or maintenance operation against the SQLite store via `RuntimeCore::load_query_only` | Never binds the syslog/HTTP listeners; never spawns maintenance tasks | Operator queries on the box; scripting. |
+| `cortex search\|tail\|errors\|hosts\|sessions\|ai\|correlate\|stats\|db\|compose` | **Cli** | Single query or maintenance operation against the SQLite store through `RuntimeCore::load_query_only` | Never binds the syslog/HTTP listeners; never spawns maintenance tasks | Admin queries on the box; scripting. |
 | `cortex --version` / `--help` | Version/Help | Print and exit | Everything | Banner. |
 
 Default tracing filter per mode is set by `Mode::default_log_filter`: `info` for `ServeMcp`, `warn` for stdio/setup/doctor, `error` for one-shot CLI queries. `RUST_LOG` overrides.
@@ -48,14 +48,14 @@ Signal handler installed by `src/main.rs::shutdown_signal`. Unix-only signals ar
 
 | Signal | Number | V1 behavior | Notes |
 |---|---|---|---|
-| `SIGINT`  | 2  | Graceful shutdown | `ctrl_c` future in `shutdown_signal`. Exits **0** — `tokio::main` returns `Ok(())` after the graceful shutdown sequence. (Unix convention `128+2=130` does not apply here because the Rust runtime catches the signal internally rather than re-raising it.) |
+| `SIGINT`  | 2  | Graceful shutdown | `ctrl_c` future in `shutdown_signal`. Exits **0**: `tokio::main` returns `Ok(())` after the graceful shutdown sequence. (Unix convention `128+2=130` does not apply here because the Rust runtime catches the signal internally rather than re-raising it.) |
 | `SIGTERM` | 15 | Graceful shutdown | `SignalKind::terminate()` future. Identical handling to SIGINT. Exits **0**. |
-| `SIGHUP`  | 1  | **No-op (not installed).** The default-disposition `SIGHUP` terminates the process. There is no config-reload semantics. | Unix daemon convention says SIGHUP reloads config; we **do not** support that. Adding it later is a feature, not an expectation. |
+| `SIGHUP`  | 1  | **No-op (not installed).** The default-disposition `SIGHUP` ends the process. There is no config-reload semantics. | Unix daemon convention says SIGHUP reloads config; we **do not** support that. Adding it later is a feature, not an expectation. |
 | `SIGUSR1` | 10 | Unused | Default disposition (terminate). Reserved; do not rely on. |
 | `SIGUSR2` | 12 | Unused | Same. |
 | `SIGPIPE` | 13 | Handled by Tokio/axum | We do not crash on broken-pipe writes. |
 | `SIGQUIT` | 3  | Default (core dump) | Use SIGINT/SIGTERM for clean stops. |
-| `SIGKILL` | 9  | Unblockable | Operator-of-last-resort; will leave WAL files behind (recovered on next start). |
+| `SIGKILL` | 9  | Unblockable | Admin-of-last-resort; will leave WAL files behind (recovered on next start). |
 
 Windows: only `ctrl_c` is wired; `terminate` is `pending::<()>()`.
 
@@ -71,7 +71,7 @@ Triggered by SIGINT or SIGTERM. Order is explicit in `main::serve_mcp`, `Mainten
 6. **WAL checkpoint.** `RuntimeCore::shutdown` attempts `wal_checkpoint(TRUNCATE)` after writer drain. Failure is logged as non-fatal because committed WAL content remains recoverable on next open.
 7. **DB pool close and process exit.** The remaining pool owners drop and `tokio::main` returns.
 
-**Shutdown deadline.** The current code uses a 10-second maintenance deadline followed by a 5-second ingest deadline. These constants are not configuration fields. Operators should allow at least 30 seconds before escalating SIGTERM to SIGKILL so HTTP drain and final checkpoint also have room to complete.
+**Shutdown deadline.** The current code uses a 10-second maintenance deadline followed by a 5-second ingest deadline. These constants are not configuration fields. Admins should allow at least 30 seconds before escalating SIGTERM to SIGKILL so HTTP drain and final checkpoint also have room to complete.
 
 **WAL safety.** Because SQLite is configured with WAL mode (`storage.wal_mode = true`), abrupt SIGKILL or power loss does **not** corrupt the database. On next start SQLite replays WAL automatically. The only loss is the in-memory batch since the most recent transaction commit (≤ `batch_size` rows).
 
@@ -81,7 +81,7 @@ Implemented in `src/mcp/routes.rs::health`. Mounted on the MCP HTTP port outside
 
 ### Status semantics (V1)
 
-| HTTP status | Meaning | Operator action |
+| HTTP status | Meaning | Admin action |
 |---|---|---|
 | `200 OK` | Process is up, listeners are bound, DB connectivity verified by `service.health_check().await`. | None. |
 | `5xx` (currently `500 Internal Server Error`) | DB connectivity failed. The container/unit should be restarted. | Restart and inspect logs. |
@@ -155,12 +155,12 @@ Body is JSON. **Field additions are always allowed** (additive minor change); re
 
 Field groupings (Prometheus / Grafana consumers may rely on these prefixes):
 
-- `syslog_udp_*`, `syslog_tcp_*` — listener counters.
-- `docker_ingest_*` — legacy central pull Docker ingestion. Current deployed
+- `syslog_udp_*`, `syslog_tcp_*`: listener counters.
+- `docker_ingest_*`: legacy central pull Docker ingestion. Current deployed
   agents stream Docker logs from each host's local Docker socket.
-- `ingest_*` — channel/queue state between listeners and writer.
-- `writer_*` — batch writer + storage-budget interaction.
-- `otlp_*` — OTLP receiver counters for logs and metrics (top-level, not under `ingest`; trace counters are not currently exposed here).
+- `ingest_*`: channel/queue state between listeners and writer.
+- `writer_*`: batch writer + storage-budget interaction.
+- `otlp_*`: OTLP receiver counters for logs and metrics (top-level, not under `ingest`; trace counters are not currently exposed here).
 
 **Compatibility rule.** Removing or renaming any field listed above is a major-version break. Adding new fields under `ingest`, adding top-level keys (e.g. `agents`, `pollers`), or extending grouped counters is additive and minor.
 
@@ -183,30 +183,30 @@ healthcheck:
 
 | Code | Cause | Reachable from |
 |---|---|---|
-| `0`   | Graceful shutdown (SIGINT or SIGTERM) — `tokio::main` returns `Ok(())` after the graceful shutdown sequence. Also emitted by any one-shot CLI/setup/doctor command that completed successfully. Note: Unix convention `128+N` does **not** apply because the signal is caught by `tokio::signal` rather than re-raised. | All modes. |
+| `0`   | Graceful shutdown (SIGINT or SIGTERM): `tokio::main` returns `Ok(())` after the graceful shutdown sequence. Also emitted by any one-shot CLI/setup/doctor command that completed successfully. Note: Unix convention `128+N` does **not** apply because the signal is caught by `tokio::signal` rather than re-raised. | All modes. |
 | `1`   | Config error: any `validate_*` failure in `src/config.rs`, missing required OAuth fields, blank tokens, parent-of-`CORTEX_DB_PATH` missing, unknown CLI flag, unknown setup subcommand. | `anyhow::bail!` from `Config::load` or `Mode::parse`. |
 | `2`   | DB initialization failure: `db::init_pool` cannot open the SQLite file, cannot apply schema migrations, or cannot enable WAL. | `serve_mcp`, `RuntimeCore::load*`. |
-| `3`   | Bind error: `TcpListener::bind(mcp_bind)` failed (port in use, address not configured). Also covers UDP/TCP syslog bind failures via `start_syslog`. | `serve_mcp`. |
+| `3`   | Bind error: `TcpListener::bind(mcp_bind)` failed (port in use, address not configured). Also covers UDP/TCP syslog bind failures through `start_syslog`. | `serve_mcp`. |
 | other (typically `101`) | Uncaught panic. Treat as crash; container/unit should restart. | Any mode. |
 
-**Note**: V1 does not currently `std::process::exit(N)` to distinguish (1)/(2)/(3) — they all surface as `Err` from `tokio::main`, which Rust maps to a generic non-zero exit (commonly `1`). The matrix above is the **intended** semantics and the target for a planned `ExitCode` cleanup. Operators writing systemd `Restart=` policies should treat any non-zero exit code (except panic) as a fatal startup error for now.
+**Note**: V1 does not currently `std::process::exit(N)` to distinguish (1)/(2)/(3); they all surface as `Err` from `tokio::main`, which Rust maps to a generic non-zero exit (commonly `1`). The matrix above is the **intended** semantics and the target for a planned `ExitCode` cleanup. Admins writing systemd `Restart=` policies should treat any non-zero exit code (except panic) as a fatal startup error for now.
 
-## 7. Startup invariants (operator preconditions)
+## 7. Startup invariants (admin preconditions)
 
-Operators must satisfy these before launching `cortex serve mcp`. Failing any produces a startup error per §6.
+Admins must satisfy these before launching `cortex serve mcp`. Failing any produces a startup error per §6.
 
 1. **DB path is writable by the runtime UID.** Default `/data/cortex.db` requires `/data` to be a bind-mounted dir owned by `CORTEX_UID:CORTEX_GID` (default `1000:1000` per `docker-compose.yml`). See `docs/contracts/data-layout.md` §3.
-2. **Listener ports are free.** Default `1514/udp`, `1514/tcp`, `3100/tcp`. The container may need `cap_add: NET_BIND_SERVICE` only if binding port `< 1024` *inside* the container; the published bundle keeps `CORTEX_RECEIVER_PORT=1514` and remaps via Compose.
+2. **Listener ports are free.** Default `1514/udp`, `1514/tcp`, `3100/tcp`. The container may need `cap_add: NET_BIND_SERVICE` only if binding port `< 1024` *inside* the container; the published bundle keeps `CORTEX_RECEIVER_PORT=1514` and remaps through Compose.
 3. **Non-loopback bind ⇒ auth configured.** Per `src/config.rs::validate_auth_config`: at least one of `mcp.api_token`, `auth.mode = oauth`+token combo (see config-schema §6.1), or `mcp.no_auth = true` plus `mcp.trusted_gateway_no_auth = true` (only when an upstream gateway enforces).
 4. **OAuth env triple and admin email set** when `auth.mode = oauth`: `CORTEX_PUBLIC_URL`, `CORTEX_GOOGLE_CLIENT_ID`, `CORTEX_GOOGLE_CLIENT_SECRET`, plus `CORTEX_AUTH_ADMIN_EMAIL` or `mcp.auth.admin_email`. Non-empty `mcp.auth.allowed_emails` is rejected until cortex can pass or enforce that config list. `mcp.no_auth=true` bypasses this because auth config is ignored under `LoopbackDev` or `TrustedGatewayUnscoped`.
 5. **Auth file paths writable.** `auth.db` and `auth-jwt.pem` are created and chmodded to `0600` at startup; the parent dir (default: parent of `storage.db_path`) must be writable.
-6. **Docker network exists** (Compose deployments only). `docker-compose.yml` references the external network named by `DOCKER_NETWORK` (default `cortex`) — must be created before `docker compose up`.
+6. **Docker network exists** (Compose deployments only). `docker-compose.yml` references the external network named by `DOCKER_NETWORK` (default `cortex`): must be created before `docker compose up`.
 
 ## 8. Restart safety
 
-- **WAL mode is mandatory in practice.** `storage.wal_mode` defaults to `true` and there is no documented support for the rollback-journal mode. WAL guarantees that abrupt restart (SIGKILL, host crash, power loss) loses only **uncommitted** writes — anything that landed in a transaction is durable.
+- **WAL mode is mandatory in practice.** `storage.wal_mode` defaults to `true` and there is no documented support for the rollback-journal mode. WAL guarantees that abrupt restart (SIGKILL, host crash, power loss) loses only **uncommitted** writes: anything that landed in a transaction is durable.
 - **Loss window.** On any non-graceful stop, the in-memory batch since the most recent commit may be lost. Upper bound: `[syslog].batch_size` rows or `[syslog].flush_interval` ms of accumulation, whichever comes first (defaults: 100 rows / 500 ms).
-- **WAL/SHM sidecar files** (`cortex.db-wal`, `cortex.db-shm`) are auto-rebuilt on first SQL connection if missing. They are transient — see `docs/contracts/data-layout.md`.
+- **WAL/SHM sidecar files** (`cortex.db-wal`, `cortex.db-shm`) are auto-rebuilt on first SQL connection if missing. They are transient: see `docs/contracts/data-layout.md`.
 - **OAuth state persistence.** Refresh tokens issued before restart remain valid until their TTL (default 8 h) as long as `auth.db` and `auth-jwt.pem` are preserved across the restart. Losing `auth-jwt.pem` invalidates **all** issued tokens; see data-layout §5.
 - **No replay log for syslog ingestion.** If the listener loses a packet during shutdown, there is no resend protocol; senders that need delivery guarantees must use TCP transport with retry on the sender side (rsyslog `omfwd` with `queue.type` is the common pattern).
 
@@ -215,4 +215,4 @@ Operators must satisfy these before launching `cortex serve mcp`. Failing any pr
 - **Configurable shutdown deadline.** The 10-second maintenance and 5-second ingest deadlines are currently code constants rather than `[server]` configuration.
 - **Blocking maintenance cancellation.** Tokio cannot abort work already running inside `spawn_blocking`; admitted integrity checks are single-flight and their lifecycle is recorded, but a hard process deadline can still terminate the process before such a check finishes.
 - **Exit-code surface.** As noted in §6, the (1)/(2)/(3)/(other) split is the intended semantics but not yet implemented as distinct `ExitCode` values. Until that ships, systemd `RestartPreventExitStatus=1` will catch all startup misconfigs but cannot distinguish DB-init from bind-error from config-error.
-- **SIGHUP as reload.** Some operators ask whether SIGHUP triggers `Config::load` re-evaluation. **It does not in V1**, and there is no plan to add it before V2 — restart-only is the contract.
+- **SIGHUP as reload.** Some admins ask whether SIGHUP triggers `Config::load` re-evaluation. **It does not in V1**, and there is no plan to add it before V2: restart-only is the contract.

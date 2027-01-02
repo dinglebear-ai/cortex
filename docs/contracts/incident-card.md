@@ -4,7 +4,7 @@ created: 2026-05-16
 updated: 2026-07-30
 ---
 
-# Incident Card Contract
+# Incident card contract
 
 **Epic:** `cortex-h6da` (RAG over Historical Incidents and AI Sessions)
 **Spec:** [`docs/superpowers/specs/2026-05-16-rag-incidents-design.md`](../superpowers/specs/2026-05-16-rag-incidents-design.md)
@@ -36,7 +36,7 @@ This document is the single source of truth. The Tera template in `templates/inc
 
 ## 2. Card template (canonical)
 
-The renderer uses [Tera](https://keats.github.io/tera/) syntax. The template is intentionally flat — no conditionals beyond the `resolution_present` branch and the `structured_fields` loop — because variation in the embedded text hurts retrieval more than it helps.
+The renderer uses [Tera](https://keats.github.io/tera/) syntax. The template is intentionally flat, no conditionals beyond the `resolution_present` branch and the `structured_fields` loop, because variation in the embedded text hurts retrieval more than it helps.
 
 ```tera
 INCIDENT {{ incident_id }}
@@ -69,7 +69,7 @@ resolution:
 |---|---|---|---|
 | `incident_id` | string (UUIDv7) | `incidents.incident_id` | Stable per incident, never reused. |
 | `signature_hash` | string (blake3 hex, 32 chars) | `incidents.signature_hash` | Host-scoped. |
-| `signature_hash_xhost` | string (blake3 hex, 32 chars) | `incidents.signature_hash_xhost` | Host stripped — cross-host similarity. |
+| `signature_hash_xhost` | string (blake3 hex, 32 chars) | `incidents.signature_hash_xhost` | Host stripped: cross-host similarity. |
 | `host` | string | `incidents.hostname` | E.g. `devhost`, `jenny`. |
 | `app_name` | string | `incidents.app_name` | E.g. `kernel`, `dockerd`, `fail2ban`. |
 | `source` | string | `incidents.source` | Epic B source tag, e.g. `kernel.oom`. |
@@ -86,10 +86,10 @@ resolution:
 
 **Rendering rules:**
 
-- Trailing newlines stripped — exactly one `\n` at EOF.
+- Trailing newlines stripped: exactly one `\n` at EOF.
 - `{%- ... -%}` whitespace control used throughout to avoid blank-line drift between Tera versions.
 - All values are emitted verbatim after scrubbing; **no double-escaping**, no JSON encoding inside the card. The card is read by an embedding model, not a parser.
-- Empty `structured` and empty `sample lines` are rendered with the section header but no bullets — never omit the header (preserves layout for the embedder).
+- Empty `structured` and empty `sample lines` are rendered with the section header but no bullets, never omit the header (preserves layout for the embedder).
 
 ---
 
@@ -97,7 +97,7 @@ resolution:
 
 These are inline fixtures. `tests/fixtures/incidents/{a,b,c}.md` should match these byte-for-byte once the renderer lands.
 
-### 3.1 Kernel OOM — devhost, Plex container OOM-killed
+### 3.1 Kernel OOM: devhost, Plex container OOM-killed
 
 ```
 INCIDENT 0192f8a4-7c11-7c2b-9f3d-1e5a4b2c9d01
@@ -124,7 +124,7 @@ sample lines:
 - kernel: [12459.214] Memory cgroup out of memory: Killed process 18422 (plex) total-vm:8421492kB, anon-rss:7901244kB
 ```
 
-### 3.2 Docker container die — Authelia exiting with code 137 thrice in 10 min
+### 3.2 Docker container die: Authelia exiting with code 137 thrice in 10 min
 
 ```
 INCIDENT 0192f8a5-1eaa-7c22-8d44-7c2e8f10a3b2
@@ -150,7 +150,7 @@ sample lines:
 - container die abc123def456 (image=authelia/authelia:4.38, name=authelia, exitCode=137)
 ```
 
-### 3.3 fail2ban ban cluster — sshd jail, multiple IPs in a 5-min window
+### 3.3 fail2ban ban cluster: sshd jail, multiple IPs in a 5-min window
 
 ```
 INCIDENT 0192f8a5-9b3c-7c11-a058-3d4e7c1f9a05
@@ -183,9 +183,9 @@ sample lines:
 
 ## 4. Embedding rules
 
-1. **Only the rendered card text is embedded.** Payload metadata (§5) lives on the Qdrant point separately; it is *not* concatenated into the card. The card must be self-sufficient as English-ish prose for the embedder, and the payload must be self-sufficient as structured metadata for client-side filtering.
+1. **Only the rendered card text is embedded.** Payload metadata (§5) lives on the Qdrant point separately; it is *not* concatenated into the card. The card must be self-enough as English-ish prose for the embedder, and the payload must be self-enough as structured metadata for client-side filtering.
 
-2. **Scrubbing.** `{{ sample_lines }}` and `{{ structured_fields }}` MUST pass through `scrub_ai_message` from `src/syslog/enrichment.rs` *plus* the per-source structured-field allowlist before reaching the template. The allowlist is owned by each Epic B source module — example:
+2. **Scrubbing.** `{{ sample_lines }}` and `{{ structured_fields }}` MUST pass through `scrub_ai_message` from `src/syslog/enrichment.rs` *plus* the per-source structured-field allowlist before reaching the template. The allowlist is owned by each Epic B source module, example:
    - `kernel.oom`: `oom_victim_comm`, `oom_victim_pid`, `oom_killer_score`, `mem_total_kb`, `mem_free_kb`, `cgroup`, `container_name`
    - `docker_event`: `event_action`, `container_name`, `container_image`, `exit_code`, `prev_action`, `restart_policy`, `restart_count_10m`
    - `fail2ban`: `jail`, `banned_ip_count`, `unique_source_asns`, `top_country`, `attack_window_s`, `total_failed_logins`
@@ -194,12 +194,12 @@ sample lines:
 3. **Length cap.** Each rendered card MUST be ≤ 8192 characters. TEI's typical context window is the binding constraint; oversize cards are silently truncated by the embedder, which corrupts the tail. If the rendered card would exceed 8192 chars, truncate `sample_lines` first (drop from the end until under cap), then `structured_fields` (drop lowest-priority keys as declared by the source allowlist), then hard-clip at 8192 with `...[TRUNCATED]` appended.
 
 4. **Re-embed triggers.** A card is re-rendered and re-embedded when any of the following are true:
-   - **Signature drift.** Nightly job detects that the `signature_hash_xhost` cluster's `event_count` has more than doubled since last embed — refresh the densest representative.
+   - **Signature drift.** Nightly job detects that the `signature_hash_xhost` cluster's `event_count` has more than doubled since last embed: refresh the densest representative.
    - **Resolution added.** `mark_incident_resolved` was called, populating `resolution_session_id` / `resolution_notes`. High-value: this is what makes `suggest_fix` learn over time.
    - **Epic B schema bump.** A source's allowlist grows (new structured field is now safe to emit). Backfill all incidents of that source from the last 90 days.
    - **`schema_version` bump.** Template or payload layout changed; all incidents in the freshness window (90 days) re-embed.
 
-   Idempotency relies on the stable staging path `/data/incidents/{incident_id}.md` — overwriting the file and re-invoking `axon embed` causes axon to dedupe by URL.
+   Idempotency relies on the stable staging path `/data/incidents/{incident_id}.md`: overwriting the file and re-calling `axon embed` causes axon to dedupe by URL.
 
 ---
 
@@ -237,7 +237,7 @@ Every point in `incidents` carries this payload (in addition to the embedded car
 | `last_seen_ts` | int64 (Unix seconds, UTC) | yes (range) | Time-window filtering. |
 | `event_count` | int32 | no | Display only; not used for filtering in V1. |
 | `severity_max` | string | **yes** | Client-side severity filter ("only show me err+ matches"). |
-| `resolution_present` | bool | **yes** | Critical for `suggest_fix` — filter to incidents with known fixes. |
+| `resolution_present` | bool | **yes** | Critical for `suggest_fix`: filter to incidents with known fixes. |
 | `source_type` | string (`"incident"`) | yes | Future-proofs against multi-source collections; today this collection is incident-only but indexed defensively. |
 | `schema_version` | int32 | yes | Allows mixed-version coexistence during a backfill window. |
 
@@ -247,9 +247,9 @@ Every point in `incidents` carries this payload (in addition to the embedded car
 
 ## 6. Collection identity
 
-- **Collection name:** `incidents` — **fixed**. Configurable in code only (a `const COLLECTION_NAME: &str` in `src/app/rag.rs`), not via runtime config. Per resolved §13: axon does not expose payload-filter passthrough, so we use a dedicated collection rather than filtering by `source_type` inside axon's default collection.
-- **Vector dimension:** inherited from axon's TEI backend. Documented dynamically — the renderer never hardcodes a dimension. If axon swaps TEI models, the entire collection re-embeds (handled axon-side; from our perspective, we re-run the 90-day backfill).
-- **Distance metric:** **cosine** — axon's default for TEI-backed collections. Verify with `axon doctor` on first deployment; if a future axon change defaults to a different metric we accept that change (the embedding model controls what's meaningful, not us).
+- **Collection name:** `incidents`: **fixed**. Configurable in code only (a `const COLLECTION_NAME: &str` in `src/app/rag.rs`), not through runtime config. Per resolved §13: axon does not expose payload-filter passthrough, so we use a dedicated collection rather than filtering by `source_type` inside axon's default collection.
+- **Vector dimension:** inherited from axon's TEI backend. Documented dynamically: the renderer never hardcodes a dimension. If axon swaps TEI models, the entire collection re-embeds (handled axon-side; from our perspective, we re-run the 90-day backfill).
+- **Distance metric:** **cosine**: axon's default for TEI-backed collections. Verify with `axon doctor` on first deployment; if a future axon change defaults to a different metric we accept that change (the embedding model controls what's meaningful, not us).
 - **Indexed payload fields (must be set in collection schema for performant client-side filtering):**
   - `host`
   - `app_name`
@@ -262,16 +262,16 @@ Every point in `incidents` carries this payload (in addition to the embedded car
 
   Non-indexed payload fields (`incident_id`, `source`, `first_seen_ts`, `last_seen_ts`, `event_count`, `source_type`, `schema_version`) are still queryable, just slower; that's acceptable for their usage patterns.
 
-**Initial provisioning:** the cortex startup checks for the collection's existence and creates it with the indexed-field set above if missing. This is the only piece of axon coordination required from us — the spec marks it as "coordinate with axon owner."
+**Initial setting up:** the cortex startup checks for the collection's existence and creates it with the indexed-field set above if missing. This is the only piece of axon coordination required from us: the spec marks it as "coordinate with axon owner."
 
 ---
 
 ## 7. Compatibility & schema bumps
 
 - **V1:** `schema_version: 1`. This document defines V1 in its entirety.
-- **Bump policy.** Any change to the card template (§2), placeholder set (§2), or payload field set (§5) requires a `schema_version` increment. Minor allowlist additions for an existing source do **not** bump the version — they trigger a per-source backfill (§4) but the wire format is unchanged.
-- **Backfill on bump.** When `schema_version` bumps, all incidents in the **freshness window (last 90 days)** are re-rendered and re-embedded. Older incidents are left at their previous schema version — recall@5 against ancient incidents is already noisy, and re-embedding a year of history burns axon/TEI capacity for diminishing returns.
-- **Mixed-version reads.** During a backfill, `incidents` will hold a mix of `schema_version: 1` and `schema_version: N` points. Retrieval treats them identically — the embedded text is what matters for similarity, and the payload fields documented here are stable across V1 (additions only, no removals or renames). If a future bump removes or renames a payload field, the read path must gate on `schema_version` to stay correct.
+- **Bump policy.** Any change to the card template (§2), placeholder set (§2), or payload field set (§5) requires a `schema_version` increment. Minor allowlist additions for an existing source do **not** bump the version: they trigger a per-source backfill (§4) but the wire format is unchanged.
+- **Backfill on bump.** When `schema_version` bumps, all incidents in the **freshness window (last 90 days)** are re-rendered and re-embedded. Older incidents are left at their previous schema version: recall@5 against ancient incidents is already noisy, and re-embedding a year of history burns axon/TEI capacity for diminishing returns.
+- **Mixed-version reads.** During a backfill, `incidents` will hold a mix of `schema_version: 1` and `schema_version: N` points. Retrieval treats them identically: the embedded text is what matters for similarity, and the payload fields documented here are stable across V1 (additions only, no removals or renames). If a future bump removes or renames a payload field, the read path must gate on `schema_version` to stay correct.
 
 ---
 

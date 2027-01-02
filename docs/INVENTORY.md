@@ -4,7 +4,7 @@ created: 2026-04-04
 updated: 2026-09-30
 ---
 
-# Component Inventory -- cortex
+# Component inventory
 
 Complete listing of all plugin components.
 
@@ -14,7 +14,7 @@ through `src/mcp/schemas.rs::tool_definitions()` and exposed as
 `cortex://schema/mcp-tool`; maintained Markdown docs are drift-checked rather
 than automatically generated.
 
-## Agent Observatory design package
+## Agent observatory design package
 
 The following files preserve the Agent Observatory design, contract, and proof
 history. They are reference material rather than a generated runtime inventory;
@@ -41,19 +41,7 @@ are the authoritative current inventory.
 
 ## Palette session contract
 
-The runtime now exposes authenticated `GET /api/capabilities`,
-`GET /api/sessions/rendered`, `GET /api/streams/logs`, and
-`GET /api/streams/sessions`. Rendered session pages normalize semantic event
-kinds, redaction annotations, and parse warnings over a durable ascending
-`logs.id` cursor. Polls are bounded to 200 events and 256 KiB with an explicit
-2-second retry hint. Native log and session streams use principal- and
-filter-bound durable row-ID cursors, `Last-Event-ID` resume, typed retention
-gap/expiry/overload termination, and bounded replay batches;
-durable resumable SSE is owned by the separate streaming delivery slice.
-
-## Palette session contract
-
-The runtime now exposes authenticated `GET /api/capabilities`,
+The runtime now offers authenticated `GET /api/capabilities`,
 `GET /api/sessions/rendered`, `GET /api/streams/logs`,
 and `GET /api/streams/sessions`. Rendered session pages normalize semantic event
 kinds, redaction annotations, and parse warnings over a durable ascending
@@ -65,7 +53,7 @@ durable resumable SSE is owned by the separate streaming delivery slice.
 
 ## MCP tools
 
-cortex exposes one MCP tool named `cortex`. The required `action`
+cortex offers one MCP tool named `cortex`. The required `action`
 argument selects the operation. The authoritative action registry lives in
 `src/mcp/actions.rs::ACTION_SPECS`; the runtime schema enum is derived from
 that registry by `src/mcp/schemas.rs::tool_definitions()`.
@@ -80,7 +68,7 @@ that registry by `src/mcp/schemas.rs::tool_definitions()`.
 | `map` | Cached homelab inventory plus graph-backed topology answers | no |
 | `host_state` | Latest bounded heartbeat state for one host | no |
 | `fleet_state` | Fleet-wide heartbeat snapshot with pressure flags and summary counts | no |
-| `correlate` | Cross-host event correlation within a time window around a reference timestamp, or one derived from query via AI-session search | no |
+| `correlate` | Cross-host event correlation within a time window around a reference timestamp, or one derived from query through AI-session search | no |
 | `correlate_state` | Correlate logs with heartbeat window summaries around a reference time | no |
 | `stats` | Database statistics: total logs, hosts, time range, DB size, free disk, write-block status | no |
 | `status` | Lightweight runtime status: DB health, queue/backpressure state, listener/writer counters, OTLP counters | no |
@@ -140,12 +128,12 @@ Most MCP actions are read-only. `ack_error`, `unack_error`, `file_tails`,
 `cortex:admin`. Artifact-evidence writes append only bounded source-attributed
 evidence through the canonical log transaction path; they do not grant artifact,
 license, publication, policy, or deployment authority. `llm_invocations` is
-read-only but admin-scoped because it exposes operational kill-switch/circuit-breaker
+read-only but admin-scoped because it offers operational kill-switch/circuit-breaker
 state, not log content.
 
 ## Direct CLI commands
 
-The `cortex` binary also exposes direct local commands backed by the same service
+The `cortex` binary also offers direct local commands backed by the same service
 methods as the MCP actions.
 
 | Command | Matches MCP action | Description |
@@ -256,7 +244,7 @@ labels, and environment key names only. One bounded config sweep runs per host.
 A slow or unreachable host is reported without discarding completed host results.
 Cortex does not store Docker environment values.
 
-SSH targets are validated before invoking OpenSSH, option-like hosts are
+SSH targets are validated before calling OpenSSH, option-like hosts are
 rejected, and the command builder inserts `--` before the host argument.
 Inventory collectors and remote Docker event streams share strict host-key
 defaults, a fleet-wide concurrency budget, and retry backoff. Deploy helpers

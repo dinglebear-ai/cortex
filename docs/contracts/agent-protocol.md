@@ -4,21 +4,21 @@ created: 2026-05-16
 updated: 2026-07-30
 ---
 
-# Agent ↔ Server Protocol Contract (V1)
+# Agent ↔ server protocol contract (V1)
 
 ## 1. Purpose & status
 
-This document is the V1 wire contract derived from the agent-mode design spec at `docs/superpowers/specs/2026-05-16-agent-mode-design.md` ("spec A"). It is normative for any implementation of either side of the agent ↔ server channel. Any change to wire framing, methods, error codes, capability fields, or state-machine transitions in this contract MUST update spec A first; this contract is then re-derived. The contract is pinned by epic A (agent-mode runtime — `cortex-qgnx`) and epic D (probe registry — `cortex-fue9`), which both consume these method names and error codes for the RPC bridge that carries probe traffic.
+This document is the V1 wire contract derived from the agent-mode design spec at `docs/superpowers/specs/2026-05-16-agent-mode-design.md` ("spec A"). It is normative for any implementation of either side of the agent ↔ server channel. Any change to wire framing, methods, error codes, capability fields, or state-machine transitions in this contract MUST update spec A first; this contract is then re-derived. The contract is pinned by epic A (agent-mode runtime, `cortex-qgnx`) and epic D (probe registry, `cortex-fue9`), which both consume these method names and error codes for the RPC bridge that carries probe traffic.
 
 ## 2. Wire framing
 
 - **Transport.** RFC 6455 WebSocket. Production deployments use `wss://syslog.example.invalid/ws/agent` terminated by SWAG; loopback `ws://` is allowed only when `agent.allow_insecure = true`.
-- **Subprotocol.** Client offers `Sec-WebSocket-Protocol: cortex.v1`. Server confirms the same. Mismatched subprotocol → HTTP `400` and the upgrade is refused.
+- **Subprotocol.** Client offers `Sec-WebSocket-Protocol: cortex.v1`. Server confirms the same. Mismatched subprotocol to HTTP `400` and the upgrade is refused.
 - **Encoding.** WebSocket **text** frames. Payload is UTF-8 JSON. Binary frames are reserved for a future compressed log-batch transport and MUST be rejected with close code `1003` in V1.
 - **Compression.** No frame-level or payload-level compression in V1 (no `permessage-deflate`, no zstd application-layer compression). Agents may advertise `compression: ["zstd"]` in `capabilities` but the V1 server ignores the hint.
 - **Framing rule.** Exactly **one JSON-RPC 2.0 message per WebSocket frame**. Top-level JSON arrays (JSON-RPC array batching) are rejected with `-32600 Invalid Request`. Batching is performed inside `logs.push.params.entries[]`.
-- **Frame size limit.** Maximum frame size is **1 MiB (1,048,576 bytes)**. Oversized frames close the connection with WS close code `1009 Message Too Big` and the server records `last_disconnect_reason = "1009 oversize"`. A pre-handshake byte cap of **1 KiB** applies as a connection-level byte counter before the `agent.hello` JSON frame is fully buffered — this limits unauthenticated bytes on the wire, not the serialized size of the `agent.hello` JSON payload itself (which may be larger once the `supported_probes` array is populated).
-- **Liveness.** WebSocket-level ping every 20 s, server-initiated. Three consecutive missed pongs → close `1011`.
+- **Frame size limit.** Maximum frame size is **1 MiB (1,048,576 bytes)**. Oversized frames close the connection with WS close code `1009 Message Too Big` and the server records `last_disconnect_reason = "1009 oversize"`. A pre-handshake byte cap of **1 KiB** applies as a connection-level byte counter before the `agent.hello` JSON frame is fully buffered: this limits unauthenticated bytes on the wire, not the serialized size of the `agent.hello` JSON payload itself (which may be larger once the `supported_probes` array is populated).
+- **Liveness.** WebSocket-level ping every 20 s, server-initiated. Three consecutive missed pongs to close `1011`.
 
 ## 3. Auth handshake
 
@@ -32,7 +32,7 @@ Byte-level flow for a fresh connection:
    - `protocol_version == 1` (otherwise `-32003`).
    - `agent_version >= min_agent_version` from server config (`-32003`).
    - Token: BLAKE3-hashes the supplied `token`, compares against `agents.token_hash` and `agents.token_hash_prev` for the supplied `host_id`. No match → `-32001`. Match against a row with `connection_state = 'Revoked'` or NULL hashes → `-32002`.
-5. On success, server responds with `HelloResult` (see §4) and the connection transitions to **Active**. `agents.connection_state` is set to `Active`, `last_handshake = now`, `session_id` is set to a new UUID. **Token rotation**: when the inbound `token` was a one-time enrollment token (`agents.token_hash` matched a row whose `connection_state = NeverConnected`), the server generates a new long-lived token, sets `agents.token_hash = BLAKE3(new_token)`, clears `agents.token_hash_prev` (no grace window on first enroll), flips `connection_state` to `Active`, and ships `new_token` back in `HelloResult.rotated_token`. The agent MUST atomically persist `rotated_token` to its token file before sending any further RPCs — losing the rotated token mid-handshake means the agent cannot reconnect. For subsequent reconnects with an already-long-lived token, `rotated_token` is absent (or null) and the existing `agents.token_hash` is retained.
+5. On success, server responds with `HelloResult` (see §4) and the connection transitions to **Active**. `agents.connection_state` is set to `Active`, `last_handshake = now`, `session_id` is set to a new UUID. **Token rotation**: when the inbound `token` was a one-time enrollment token (`agents.token_hash` matched a row whose `connection_state = NeverConnected`), the server generates a new long-lived token, sets `agents.token_hash = BLAKE3(new_token)`, clears `agents.token_hash_prev` (no grace window on first enroll), flips `connection_state` to `Active`, and ships `new_token` back in `HelloResult.rotated_token`. The agent MUST atomically persist `rotated_token` to its token file before sending any further RPCs: losing the rotated token mid-handshake means the agent cannot reconnect. For subsequent reconnects with an already-long-lived token, `rotated_token` is absent (or null) and the existing `agents.token_hash` is retained.
 6. On any auth failure, server sends a JSON-RPC error response with the appropriate `-32000..-32003` code and closes the WebSocket with code `4001` (auth failed) or `4002` (revoked). On handshake timeout the server sends no message and closes with `4000` (handshake timeout).
 7. The agent on receiving a fatal auth error transitions to `FatalAuth`. On `-32002 TokenRevoked` it deletes `/etc/syslog-agent/token` and stops reconnecting permanently. On other fatal codes it logs and alerts but stops retrying.
 
@@ -44,7 +44,7 @@ Shared `$defs` are inlined into each method schema for self-containment. Where `
 
 ### 4.1 `agent.hello`
 
-- **Direction:** client → server
+- **Direction:** client to server
 - **Kind:** request (response required)
 - **Purpose:** handshake, identity, capability declaration, replay coordination
 - **Errors:** `-32001 AuthFailed`, `-32002 TokenRevoked`, `-32003 AgentVersionUnsupported`, `-32600 InvalidRequest`, `-32602 InvalidParams`
@@ -222,9 +222,9 @@ Example failure response:
 
 ### 4.2 `agent.heartbeat`
 
-- **Direction:** client → server
+- **Direction:** client to server
 - **Kind:** notification (no `id`, no response)
-- **Purpose:** application-level liveness; updates `agents.last_seen` and exposes buffer/push pressure
+- **Purpose:** application-level liveness; updates `agents.last_seen` and offers buffer/push pressure
 - **Errors:** none (notifications cannot produce a JSON-RPC error response). Malformed payloads are logged server-side and the frame is dropped; no error is returned.
 
 `params` schema:
@@ -261,8 +261,8 @@ Example:
 
 ### 4.3 `agent.shutdown`
 
-- **Direction:** server → client
-- **Kind:** notification (per this contract; spec A's prose calls it a request but no semantically meaningful response payload is defined, and the connection closes immediately afterward — the V1 contract pins this as a one-way notification; see §11 decision log)
+- **Direction:** server to client
+- **Kind:** notification (per this contract; spec A's prose calls it a request but no semantically meaningful response payload is defined, and the connection closes immediately afterward; the V1 contract pins this as a one-way notification; see §11 decision log)
 - **Purpose:** server signals a planned disconnect (reload, revocation, decommission) so the agent can drain its buffer
 
 `params` schema:
@@ -294,8 +294,8 @@ On `reason = "Revoked"` the agent deletes its stored token file and transitions 
 
 ### 4.4 `logs.push`
 
-- **Direction:** client → server
-- **Kind:** request (with ack response). NOTE: spec A's prose models acknowledgment via a separate `logs.ack` notification batched every K=100 or T=200 ms; the V1 wire contract reifies this by making `logs.push` a JSON-RPC **request** whose result carries the up-to-seq acknowledgment. K/T thresholds determine when the server *sends* its result, not whether `logs.push` has an `id`. See §7 and the §11 decision log.
+- **Direction:** client to server
+- **Kind:** request (with ack response). NOTE: spec A's prose models acknowledgment through a separate `logs.ack` notification batched every K=100 or T=200 ms; the V1 wire contract reifies this by making `logs.push` a JSON-RPC **request** whose result carries the up-to-seq acknowledgment. K/T thresholds determine when the server *sends* its result, not whether `logs.push` has an `id`. See §7 and the §11 decision log.
 - **Purpose:** ship a contiguous batch of parsed log entries with monotonic `seq` ordering
 - **Errors:** `-32004 UnknownHost`, `-32007 BufferOverflow`, `-32008 PayloadTooLarge`, `-32020 Backpressure`, `-32030 QuotaExceeded`, `-32602 InvalidParams`
 
@@ -450,7 +450,7 @@ Example backpressure error:
 
 ### 4.5 `metrics.push`
 
-- **Direction:** client → server
+- **Direction:** client to server
 - **Kind:** request (with ack response, same rationale as `logs.push`)
 - **Purpose:** ship per-host metric samples. V1 server drops the payloads (table `host_metrics` exists per OQ #4, writer lands in epic D), but accepts the frames so the protocol does not need a bump.
 - **Errors:** `-32008 PayloadTooLarge`, `-32020 Backpressure`, `-32602 InvalidParams`
@@ -513,7 +513,7 @@ Example:
 
 ### 4.6 `probe.request`
 
-- **Direction:** server → client
+- **Direction:** server to client
 - **Kind:** request (response required, correlated by `id`)
 - **Purpose:** server-initiated probe invocation against the agent's hardcoded registry (epic D)
 - **Errors (in the agent's response):** `-32010 ProbeUnavailable`, `-32011 ProbeExecutionFailed`, `-32012 ProbeTimeout`, `-32602 InvalidParams`
@@ -589,10 +589,10 @@ Example timeout error:
 
 ### 4.7 `probe.response`
 
-- **Direction:** client → server
+- **Direction:** client to server
 - **Kind:** **response** to a server-issued `probe.request` (NOT a distinct method).
 - **Purpose:** carry the probe result back to the server's `ProbeRouter`. Correlation is exclusively by JSON-RPC `id`.
-- **Method name on the wire:** none — this is a JSON-RPC response envelope, not a request. The name `probe.response` exists only as a logical identifier in this contract and in metrics labels.
+- **Method name on the wire:** none; this is a JSON-RPC response envelope, not a request. The name `probe.response` exists only as a logical identifier in this contract and in metrics labels.
 - **Errors:** any of `-32010`, `-32011`, `-32012`, `-32602` returned as a JSON-RPC error response correlated by `id`.
 
 `result` schema: identical to `probe.request`'s `result` schema (`ProbeOutput`).
@@ -601,10 +601,10 @@ See §4.6 for the example.
 
 ### 4.8 `config.update`
 
-- **Direction:** server → client
+- **Direction:** server to client
 - **Kind:** notification
 - **Purpose:** hot-reload `AgentConfig` (probe schedules, log sources, batch sizes, heartbeat cadence)
-- **Errors:** none on the wire; the agent diffs and applies. Malformed payload → agent logs locally and ignores.
+- **Errors:** none on the wire; the agent diffs and applies. Malformed payload to agent logs locally and ignores.
 
 `params` schema:
 
@@ -709,7 +709,7 @@ stateDiagram-v2
 - **Server idempotency key.** `(host_id, seq)` is the dedupe key on the ingest path. The server records `agents.accepted_seq` as the high-water mark. Any entry with `seq <= accepted_seq` is silently discarded by the server; only entries with `seq > accepted_seq` are inserted into `logs`.
 - **Replay on reconnect.** After `agent.hello`, the server returns `accepted_seq`. The agent fast-forwards its local `acked_seq` to `max(local_acked_seq, accepted_seq)`, deletes redb rows `<= acked_seq` in a single transaction, then begins streaming starting at `acked_seq + 1`. Live tailers continue to append to redb with `next_seq++` in parallel.
 - **Ack flush cadence.** The server commits log batches to `IngestTx` and emits the `logs.push` response every **K = 100 entries OR T = 200 ms**, whichever comes first. The agent advances `acked_seq` and truncates redb only on ack. A crash between server-side persist and ack delivery is harmless: duplicates on retry are dropped by the `(host_id, seq)` idempotency check.
-- **Ordering.** Frames on a single WebSocket are processed in order. `logs.push` is dispatched on the reader task itself (not the per-connection worker pool) so log ordering is preserved end-to-end. `probe.request` responses MAY arrive out of order relative to other `probe.request`s — correlation is purely by `id`.
+- **Ordering.** Frames on a single WebSocket are processed in order. `logs.push` is dispatched on the reader task itself (not the per-connection worker pool) so log ordering is preserved end-to-end. `probe.request` responses MAY arrive out of order relative to other `probe.request`s: correlation is purely by `id`.
 - **At-least-once delivery.** The contract guarantees at-least-once log delivery from agent to `logs` table. Duplicates are bounded by `K - 1` plus any in-flight batches at crash time, all of which are deduped server-side.
 
 ## 8. Capability negotiation
@@ -739,7 +739,7 @@ This contract is **V1**. The version is pinned three ways:
 
 Policy:
 
-- **Additive changes within V1** (new methods, new optional fields with defaults, new probes) do NOT bump the protocol version. Receivers MUST tolerate unknown optional fields (open-world JSON Schema is intentional only where `additionalProperties: false` is omitted; this contract uses `additionalProperties: false` aggressively to catch typos — additive evolution requires explicit schema relaxation in a follow-up contract revision).
+- **Additive changes within V1** (new methods, new optional fields with defaults, new probes) do NOT bump the protocol version. Receivers MUST tolerate unknown optional fields (open-world JSON Schema is intentional only where `additionalProperties: false` is omitted; this contract uses `additionalProperties: false` aggressively to catch typos: additive evolution requires explicit schema relaxation in a follow-up contract revision).
 - **Breaking changes** (renamed/removed fields, changed semantics, new required fields without default, removed methods, error-code renumbering) require bumping `protocol_version` to `2`, bumping the subprotocol to `cortex.v2`, and producing a new contract file `docs/contracts/agent-protocol-v2.md`. V1 servers MUST continue to accept V1 clients for at least one minor release after V2 is introduced.
 - **Error codes** are append-only within a major version. Reusing a retired code for a different meaning is a breaking change.
 
@@ -754,5 +754,5 @@ Policy:
 Where spec A left wire details under-specified, this contract resolves them as follows. Implementation MUST follow the resolution here.
 
 - **`logs.push` ack mechanism.** Spec A §4.1 calls `logs.push` a *notification* and pairs it with a *separate* `logs.ack` notification flushed at K=100 or T=200 ms. This is awkward because a JSON-RPC notification has no `id` and therefore no built-in correlation channel for the ack. **Resolution:** in V1 the wire contract reifies `logs.push` as a JSON-RPC **request** whose `result` IS the ack (`{ up_to_seq, received_at }`). The K/T thresholds govern when the server *flushes* the ack response (it may delay up to T=200 ms and coalesce up to K=100 entries before responding). This preserves spec A's batching behavior while giving the agent a deterministic correlation key and reusing standard JSON-RPC error machinery for `-32020` backpressure and `-32030` quota. `metrics.push` follows the same pattern.
-- **`agent.shutdown` direction & kind.** Spec A §4.2 shows `agent.shutdown` with a Rust struct named `ShutdownResult { final_seq }`, implying a request/response. But the agent disconnects immediately afterward and the server never reads the response in any documented code path. **Resolution:** V1 pins `agent.shutdown` as a server→client *notification*. The agent's "final seq" is communicated via the WebSocket close frame's reason string (format `final_seq=<u64>`) or, if the agent has any unACKed entries, via one last `logs.push` request before closing. This avoids races where the response is dropped at WS close time.
-- **`probe.response` as a distinct method vs. JSON-RPC response.** Spec A §4.1 says "no separate `probe.response` method — the existing response envelope carries it." **Resolution:** V1 honors that — there is no `method: "probe.response"` frame on the wire. The name appears only in metrics labels and in this contract's table of contents for completeness. `result` shape is identical to `ProbeOutput` (§4.4 `$defs`), and probe errors use `-32010`/`-32011`/`-32012` in the JSON-RPC error envelope.
+- **`agent.shutdown` direction & kind.** Spec A §4.2 shows `agent.shutdown` with a Rust struct named `ShutdownResult { final_seq }`, implying a request/response. But the agent disconnects immediately afterward and the server never reads the response in any documented code path. **Resolution:** V1 pins `agent.shutdown` as a server→client *notification*. The agent's "final seq" is communicated through the WebSocket close frame's reason string (format `final_seq=<u64>`) or, if the agent has any unACKed entries, through one last `logs.push` request before closing. This avoids races where the response is dropped at WS close time.
+- **`probe.response` as a distinct method vs. JSON-RPC response.** Spec A §4.1 says "no separate `probe.response` method, the existing response envelope carries it." **Resolution:** V1 honors that, there is no `method: "probe.response"` frame on the wire. The name appears only in metrics labels and in this contract's table of contents for completeness. `result` shape is identical to `ProbeOutput` (§4.4 `$defs`), and probe errors use `-32010`/`-32011`/`-32012` in the JSON-RPC error envelope.

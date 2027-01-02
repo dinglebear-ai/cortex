@@ -4,9 +4,9 @@ created: 2026-06-02
 updated: 2026-07-30
 ---
 
-# Investigation Graph Contract
+# Investigation graph contract
 
-## 1. Purpose And Status
+## 1. Purpose and status
 
 This document is the compatibility contract for the Cortex investigation graph.
 It is derived from [`docs/specs/investigation-graph.md`](../specs/investigation-graph.md).
@@ -18,7 +18,7 @@ codes, trust levels, evidence fields, rebuild lifecycle, CLI command names, MCP
 action shape, REST graph route shape, or projection status semantics MUST update
 this contract in the same change.
 
-## 2. Stability Tiers
+## 2. Stability tiers
 
 | Surface | Tier | Compatibility Rule |
 | --- | --- | --- |
@@ -32,7 +32,7 @@ this contract in the same change.
 | Human formatting | ergonomic | May change when JSON contract is preserved. |
 | Projection algorithm | internal with observable outputs | May change if entity/relationship/evidence semantics remain compatible. |
 
-## 3. Projection Lifecycle Contract
+## 3. Projection lifecycle contract
 
 ### 3.1 Rebuild
 
@@ -95,9 +95,9 @@ Valid `projection_status` values:
 | `stale` | Projection is known stale. Reserved for future use. |
 | `failed` | Last rebuild failed; `last_error` carries a redacted reason. |
 
-## 4. Vocabulary Contract
+## 4. Vocabulary contract
 
-### 4.1 Entity Types
+### 4.1 Entity types
 
 These entity type strings are valid on lookup surfaces:
 
@@ -137,17 +137,17 @@ lookup-supported**: the SQLite CHECK constraints still accept `service` rows
 for migration compatibility (a pre-resolver binary may write them during a
 downgrade window; the incremental refresh detects and purges them), but every
 public lookup surface rejects `service` as an entity type with
-`unsupported graph entity_type` — it is deliberately absent from the valid
+`unsupported graph entity_type`; it is deliberately absent from the valid
 lookup list above.
 
 Case sensitivity: canonical keys are lowercase, but the log fan-out
 predicates compare `logs.hostname` / `logs.app_name` with SQLite's default
 BINARY collation, so matching is case-sensitive. A mixed-case syslog
 hostname (`Nashost`) never matches the canonical instance key
-(`nashost/plex`) — syslog senders should emit lowercase hostnames. Hostname
+(`nashost/plex`): syslog senders should emit lowercase hostnames. Hostname
 case normalization at ingest is tracked separately.
 
-`user` is a human/identity principal (operator name, authenticated username),
+`user` is a human/identity principal (admin name, authenticated username),
 keyed `{hostname}:{username}`. `device` is a client endpoint (DNS client IP,
 MAC) distinct from a server `host`, keyed by the client identifier. Both are
 projected from identity-bearing log rows (AdGuard DNS clients, Authelia
@@ -160,7 +160,7 @@ row whose command is a `git commit`/`git push`. It is keyed by
 
 Unknown entity types MUST be rejected on public lookup surfaces.
 
-### 4.2 Relationship Types
+### 4.2 Relationship types
 
 These relationship type strings are valid:
 
@@ -190,7 +190,7 @@ flow data) is vocabulary-reserved for future flow ingestion. `instance_of`
 links a `service_instance` to its `logical_service`
 (`service_instance:nashost/plex instance_of logical_service:plex`).
 
-### 4.3 Trust Levels
+### 4.3 Trust levels
 
 These trust level strings are valid:
 
@@ -214,7 +214,7 @@ Meanings:
 
 Trust levels MUST NOT be upgraded without stronger source evidence.
 
-### 4.4 Source Kinds
+### 4.4 Source kinds
 
 These source kind strings are valid:
 
@@ -239,7 +239,7 @@ app_inventory
 Heartbeat currently contributes host entities and aliases, not relationship
 evidence rows.
 
-### 4.5 Reason Codes
+### 4.5 Reason codes
 
 These reason code strings are valid:
 
@@ -280,7 +280,7 @@ associated with a host; raw labels never self-upgrade into
 
 `resolver_service_instance` and `resolver_raw_app_label` are
 **vocabulary-reserved**: they are registered in the schema and reason
-registry but no projection path emits them today — only
+registry but no projection path emits them today, only
 `resolver_instance_of` is written.
 
 `adguard_client_query` links a client `device` to the queried `domain` (AdGuard
@@ -289,7 +289,7 @@ history). `authelia_auth` links a `user` to the host they authenticated to
 (Authelia).
 
 `agent_command_git_commit` links an AI session and its project to a `git_commit`
-entity when an agent-command row runs a `git commit`/`git push` (inferred — the
+entity when an agent-command row runs a `git commit`/`git push` (inferred: the
 commit happened, but the exact SHA is not asserted). `shell_history_git_commit`
 links a host to a `git_commit` entity from a shell-history row.
 
@@ -301,11 +301,11 @@ agent command's working directory (inferred). Both are emitted by
 is keyed by the inferred project so it converges with transcript-derived
 sessions for the same `session_id`.
 
-**Reason code vocabulary (v1 → v2).** The flat strings above are the **stable v1
-vocabulary** — they are the values stored in the DB. A **v2 hierarchical
+**Reason code vocabulary (v1 to v2).** The flat strings above are the **stable v1
+vocabulary**: they are the values stored in the DB. A **v2 hierarchical
 vocabulary** (OTel-attribute style, e.g. `source:syslog:claimed_hostname`,
 `source:docker:container_id`, `derivation:ai:session_project`) is exposed as a
-read-only registry via `graph::reason_code_namespace()` / `reason_code_family()`,
+read-only registry through `graph::reason_code_namespace()` / `reason_code_family()`,
 enabling prefix queries (`source:docker:*`) and family-level weighting without
 changing stored values. Migrating the **stored** values to v2 is future work and
 will be a full graph rebuild; until then v1 strings remain authoritative.
@@ -316,7 +316,7 @@ Inventory projections use `source_inventory` and `app_inventory` evidence to
 link hosts, services, Compose projects, reverse proxy routes, domains, Docker
 networks, storage mounts, and redacted config artifacts.
 
-## 5. Entity Construction Contract
+## 5. Entity construction contract
 
 Entity keys are normalized before storage. Normalization trims whitespace,
 rejects empty values, and canonicalizes keys for matching. Display labels retain
@@ -331,7 +331,7 @@ Entities are unique by:
 Repeated observations update first/last seen timestamps and keep the existing
 entity id stable within a rebuild.
 
-### 5.1 Resolver Observation Model
+### 5.1 Resolver observation model
 
 Service identity entities (`logical_service`, `service_instance`) are
 constructed from bounded, typed resolver observations
@@ -355,7 +355,7 @@ Adapter rules (`src/db/entity_resolution/adapters.rs`):
 - Raw log app labels yield only a `RawAppLabel` observation. Raw labels
   never self-upgrade into `logical_service` identity.
 
-## 6. Relationship Construction Contract
+## 6. Relationship construction contract
 
 Relationships are unique by:
 
@@ -373,9 +373,9 @@ Repeated observations of the same relationship update:
 
 Relationship direction is meaningful and MUST be preserved.
 
-## 7. Current Edge Rules
+## 7. Current edge rules
 
-### 7.1 Source Observed As Claimed Host
+### 7.1 Source observed as claimed host
 
 Input:
 
@@ -400,7 +400,7 @@ Fields:
 | `evidence.source_log_id` | source `logs.id` |
 | `evidence.reason_text` | `syslog header hostname claimed by sender` |
 
-### 7.2 App Emitted By Host
+### 7.2 App emitted by host
 
 Input:
 
@@ -424,7 +424,7 @@ Fields:
 | `evidence.metadata_path` | `logs.app_name` |
 | `evidence.source_log_id` | source `logs.id` |
 
-### 7.3 AI Session Worked On Project
+### 7.3 AI session worked on project
 
 Input:
 
@@ -449,7 +449,7 @@ Fields:
 | `evidence.metadata_path` | `logs.ai_project/logs.ai_session_id` |
 | `evidence.source_log_id` | source `logs.id` |
 
-### 7.4 Container Runs On Host
+### 7.4 Container runs on host
 
 Input:
 
@@ -474,7 +474,7 @@ Fields:
 | `evidence.metadata_path` | `logs.source_ip/metadata_json` |
 | `evidence.source_log_id` | source `logs.id` |
 
-### 7.5 Resolver Service Identity (Agent Docker Metadata)
+### 7.5 Resolver service identity (agent Docker metadata)
 
 Hard break (entity_resolution_v2): the previous
 `container runs_on service` rule (`docker_service_label`, legacy
@@ -517,7 +517,7 @@ Nested slash-triplet app labels (`plex/plex/plex`) are never projected as
 `app` entities; raw app labels never self-upgrade into `logical_service`
 identity.
 
-### 7.6 Error Signature Links
+### 7.6 Error signature links
 
 Input:
 
@@ -546,7 +546,7 @@ Fields:
 | `evidence.source_signature_hash` | signature hash | signature hash |
 | `evidence.metadata_path` | `error_signatures` | `error_signatures` |
 
-### 7.7 Inventory Topology Links
+### 7.7 Inventory topology links
 
 Input:
 
@@ -597,7 +597,7 @@ Bare service-name matches are valid only when the service name is unique across
 the inventory snapshot. Ambiguous service names MUST be matched through a
 host-scoped `service_instance` key or left unlinked.
 
-## 8. Evidence Contract
+## 8. Evidence contract
 
 Every persisted relationship MUST have evidence.
 
@@ -658,9 +658,9 @@ full `metadata_json`. It contains only `id`, `timestamp`, `received_at`,
 auth/header/credential/private-key/home-path/URL-userinfo markers, and stripped
 of terminal control characters.
 
-## 9. Public Query Contract
+## 9. Public query contract
 
-### 9.1 Entity Lookup
+### 9.1 Entity lookup
 
 ```bash
 cortex entity <entity-type> <key> [--limit N] [--json]
@@ -672,12 +672,12 @@ Entity lookup MUST:
 
 - reject unknown entity types with `unsupported graph entity_type`,
   including the retired `service` type (schema-tolerated for migration
-  compatibility but not a valid lookup type — see §4.1),
+  compatibility but not a valid lookup type: see §4.1),
 - reject legacy nested service identity keys (`nashost:plex`,
   `nashost:plex:plex`, `plex/plex/plex`) on service-identity lookups with
   `rejected_legacy_shape` before any graph query runs (alias lookups query
   first and reject a legacy-shaped alias key only when the alias does not
-  resolve — a resolving alias, e.g. a colon-bearing `ai_session` key, is
+  resolve: a resolving alias, e.g. a colon-bearing `ai_session` key, is
   returned normally),
 - return one exact entity when unambiguous,
 - return candidates for ambiguous alias matches,
@@ -687,7 +687,7 @@ Entity lookup MUST:
   relationship keys, alias keys) with the same secret/home-path redaction as
   evidence excerpts.
 
-### 9.2 Neighborhood Lookup
+### 9.2 Neighborhood lookup
 
 ```bash
 cortex graph around <entity-type> <key> [--limit N] [--json]
@@ -722,7 +722,7 @@ Explanation MUST:
 - avoid claiming root cause from correlation alone,
 - include projection and truncation metadata.
 
-### 9.4 Evidence Lookup
+### 9.4 Evidence lookup
 
 ```bash
 cortex graph evidence <evidence-id> [--payload-budget BYTES] [--json]
@@ -745,7 +745,7 @@ Evidence lookup MUST:
 - reject unknown REST query fields,
 - avoid exposing raw frames, full `metadata_json`, secrets, or terminal controls.
 
-## 10. Compatibility Requirements
+## 10. Compatibility requirements
 
 Changes MUST preserve:
 
@@ -764,4 +764,4 @@ Breaking changes require:
 2. changelog entry,
 3. update to this contract,
 4. tests covering old/new behavior or explicit rejection,
-5. operator-facing migration guidance when persisted data shape changes.
+5. admin-facing migration guidance when persisted data shape changes.

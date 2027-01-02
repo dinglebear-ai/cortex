@@ -1,29 +1,29 @@
 ---
-title: "`LogBatchEntry` — Canonical Log Row Shape"
+title: "`LogBatchEntry`: Canonical Log Row Shape"
 created: 2026-05-16
 updated: 2026-07-30
 ---
 
-# `LogBatchEntry` — Canonical Log Row Shape
+# `LogBatchEntry`: canonical log row shape
 
-**Status:** contract — source of truth
+**Status:** contract, source of truth
 **Owners:** every ingest source MUST produce this shape before handing rows to the writer.
 **Companion specs:**
-- `docs/superpowers/specs/2026-05-16-enrichment-framework-design.md` (epic `cortex-1wjr`) — adds the four enrichment columns.
-- `docs/superpowers/specs/2026-05-16-api-pollers-design.md` (epic `cortex-awvr`) — defines the API-poller envelopes and the `source_ip` URI conventions used here.
+- `docs/superpowers/specs/2026-05-16-enrichment-framework-design.md` (epic `cortex-1wjr`): adds the four enrichment columns.
+- `docs/superpowers/specs/2026-05-16-api-pollers-design.md` (epic `cortex-awvr`): defines the API-poller envelopes and the `source_ip` URI conventions used here.
 - Live struct: `src/db/models.rs::LogBatchEntry`.
 
 ---
 
 ## 1. Purpose & invariants
 
-Every row in the `logs` table is one `LogBatchEntry`. The shape is the **only** contract between an ingest source and the batch writer — UDP, TCP, Docker stream, Docker event, OTLP, the per-host agent, the UniFi poller, and the AdGuard poller all converge on this struct before any row hits SQLite.
+Every row in the `logs` table is one `LogBatchEntry`. The shape is the **only** contract between an ingest source and the batch writer: UDP, TCP, Docker stream, Docker event, OTLP, the per-host agent, the UniFi poller, and the AdGuard poller all converge on this struct before any row hits SQLite.
 
 Invariants:
 
 1. **No source-private columns.** A new ingest source MUST NOT add columns; it MUST stuff source-specific information into `metadata_json` under a reserved top-level key (§5).
 2. **`source_ip` is the source identity, not just a network address.** It is a URI-like string whose scheme encodes the transport (§4).
-3. **Single dispatch surface.** Enrichment parsers (epic 1wjr) and downstream MCP actions key off `app_name`, `container_name`-via-metadata, and `source_kind` (carried in `metadata_json` and reconstructable from the `source_ip` scheme) — nothing else.
+3. **Single dispatch surface.** Enrichment parsers (epic 1wjr) and downstream MCP actions key off `app_name`, `container_name`-via-metadata, and `source_kind` (carried in `metadata_json` and reconstructable from the `source_ip` scheme): nothing else.
 4. **Never drop a row on parse failure.** If enrichment/parsing fails, the row is written with whatever fields were populated, plus `parse_error`.
 
 ---
@@ -35,21 +35,21 @@ The table reflects the current struct in `src/db/models.rs` *plus* the four inde
 | Field | Rust type | Null? | Source / semantics |
 |---|---|---|---|
 | `timestamp` | `String` | no | ISO 8601 timestamp of the event. RFC syslog timestamp when available; Docker / OTLP / poller-provided otherwise. |
-| `received_at` | `INTEGER` (unix epoch millis, DB-only) | no | Server-side wall-clock when the row was accepted at the ingest path. **Not a field on `LogBatchEntry`** — populated by SQLite `DEFAULT (unixepoch('now','subsec') * 1000)` at insert time. Differs from `timestamp` (event-time, as claimed by the source). Used by `clock_skew` MCP action, RAG retrieval recency boost (Epic F), and Epic E windowed rules. Indexed for time-range queries. |
-| `hostname` | `String` | no | Sender-claimed hostname. Trust boundary — operators may forge this. For poller sources, the polled endpoint's host. |
+| `received_at` | `INTEGER` (unix epoch millis, DB-only) | no | Server-side wall-clock when the row was accepted at the ingest path. **Not a field on `LogBatchEntry`**: populated by SQLite `DEFAULT (unixepoch('now','subsec') * 1000)` at insert time. Differs from `timestamp` (event-time, as claimed by the source). Used by `clock_skew` MCP action, RAG retrieval recency boost (Epic F), and Epic E windowed rules. Indexed for time-range queries. |
+| `hostname` | `String` | no | Sender-claimed hostname. Trust boundary: admins may forge this. For poller sources, the polled endpoint's host. |
 | `facility` | `Option<String>` | yes | Syslog facility name (`kern`, `auth`, `daemon`, …). `None` for non-syslog sources unless the source synthesises one. |
-| `severity` | `String` | no | Canonical syslog severity (`emerg` / `alert` / `crit` / `err` / `warning` / `notice` / `info` / `debug`). Parsers MAY overwrite via `ParserOutput::severity`. |
+| `severity` | `String` | no | Canonical syslog severity (`emerg` / `alert` / `crit` / `err` / `warning` / `notice` / `info` / `debug`). Parsers MAY overwrite through `ParserOutput::severity`. |
 | `app_name` | `Option<String>` | yes | Syslog APP-NAME, Docker container's `app_name()`, or OTLP `service.name`. Lowercased and trimmed before storage. Primary dispatch key for parsers. |
 | `process_id` | `Option<String>` | yes | Syslog PROCID or OS pid. Free-form string (some hosts log `123:abc` style). |
 | `message` | `String` | no | Post-normalisation message body (post AI-scrub for AI sources, post timestamp-strip for Docker stream rows). FTS5 indexes this. |
 | `raw` | `String` | no | Original received bytes as UTF-8. Used by parsers when normalisation stripped recoverable detail (e.g. quoted strings in SWAG access logs). |
 | `source_ip` | `String` | no | URI-style source identifier. See §4. Required, never empty for new rows. |
 | `docker_checkpoint` | `Option<DockerCheckpoint>` | yes | Set only by the Docker ingester so the checkpoint store can resume tails across restarts. `None` for every other source. |
-| `ai_tool` | `Option<String>` | yes | AI ingest only — `claude` / `codex` / `gemini`. |
-| `ai_project` | `Option<String>` | yes | AI ingest only — project / workspace identifier. |
-| `ai_session_id` | `Option<String>` | yes | AI ingest only — transcript session id. |
-| `ai_transcript_path` | `Option<String>` | yes | AI ingest only — absolute path to the source transcript file. |
-| `metadata_json` | `Option<String>` | yes | Serialised JSON object. Top-level keys are reserved per parser / source — see §5. |
+| `ai_tool` | `Option<String>` | yes | AI ingest only: `claude` / `codex` / `gemini`. |
+| `ai_project` | `Option<String>` | yes | AI ingest only: project / workspace identifier. |
+| `ai_session_id` | `Option<String>` | yes | AI ingest only: transcript session id. |
+| `ai_transcript_path` | `Option<String>` | yes | AI ingest only: absolute path to the source transcript file. |
+| `metadata_json` | `Option<String>` | yes | Serialised JSON object. Top-level keys are reserved per parser / source: see §5. |
 | `http_status` | `Option<i32>` | yes | **(added by enrichment migration 10.)** Three-digit HTTP status. Indexed (partial). |
 | `auth_outcome` | `Option<&'static str>` | yes | **(added by enrichment migration 10.)** One of `success` / `failure` / `denied` / `challenge`. Indexed (partial). |
 | `dns_blocked` | `Option<bool>` | yes | **(added by enrichment migration 10.)** `Some(true)` = filtered, `Some(false)` = explicit allow, `None` = N/A (rewrites + non-DNS rows). Indexed (partial). |
@@ -75,7 +75,7 @@ The enrichment fields (`http_status`, `auth_outcome`, `dns_blocked`, `event_acti
 | UniFi API | `unifi-api` | UniFi poller (`cortex-awvr` UniFi half) | `unifi://controller.lan/` |
 | AdGuard API | `adguard-api` | AdGuard poller (`cortex-awvr` AdGuard half) | `adguard://adguard.lan/192.168.10.55` |
 
-Adding a new ingest source requires registering a new `source_kind` here **and** a new URI scheme in §4 — pick a name that does not collide.
+Adding a new ingest source requires registering a new `source_kind` here **and** a new URI scheme in §4: pick a name that does not collide.
 
 ---
 
@@ -85,7 +85,7 @@ The string form is opinionated. Every value MUST be parseable with `url::Url::pa
 
 | Scheme | Authority | Path | Used by |
 |---|---|---|---|
-| `udp://` | `<sender_ip>:<sender_port>` | empty | Syslog UDP listener. The ephemeral port is intentional — operators can correlate to specific sender sockets. |
+| `udp://` | `<sender_ip>:<sender_port>` | empty | Syslog UDP listener. The ephemeral port is intentional: admins can correlate to specific sender sockets. |
 | `tcp://` | `<sender_ip>:<sender_port>` | empty | Syslog TCP listener. Same rationale as `udp://`. |
 | `agent://` | `<host_id>` | empty | Per-host agent WS. `host_id` matches the agent's reported identity. |
 | `docker://` | `<docker_host>` | `/<container_name>/<stream>` where `stream ∈ {stdout, stderr}` | Docker stream ingester. |
@@ -104,16 +104,16 @@ Per-source dedup discriminator. The ingest path for the listed `source_kind` val
 
 | source_kind | Idempotency key | Source of key | Notes |
 |---|---|---|---|
-| `syslog-udp` | none | — | Best-effort; duplicates possible if rsyslog retransmits |
-| `syslog-tcp` | none | — | Best-effort; OS-level TCP retransmit handled below us |
+| `syslog-udp` | none | none | Best-effort; duplicates possible if rsyslog retransmits |
+| `syslog-tcp` | none | none | Best-effort; OS-level TCP retransmit handled below us |
 | `agent` | `(host_id, seq)` | agent-protocol.md §7 | Server idempotent on this pair; `seq` is per-connection monotonic |
 | `docker-stream` | `(host, container_id, stream, line_offset)` | docker_ingest checkpoint | Cited from existing `docker_ingest_checkpoints` table |
 | `docker-event` | `(host, event_id)` | Docker event JSON | Docker provides stable IDs |
-| `otlp` | none | — | Spec/protocol does not require it; we accept duplicates |
+| `otlp` | none | none | Spec/protocol does not require it; we accept duplicates |
 | `unifi-api` | `(time_ms, _id)` | UniFi event `_id` | Cited from api-pollers spec |
 | `adguard-api` | `(time, client, question)` | AdGuard query record | Spec C pinned this |
 
-**Cross-source dedup is NOT performed.** If an operator runs BOTH rsyslog forwarding AND a `cortex agent` on the same host, the same log line will land twice. Deduplication is an ingest-source-internal property only.
+**Cross-source dedup is NOT performed.** If an admin runs BOTH rsyslog forwarding AND a `cortex agent` on the same host, the same log line will land twice. Deduplication is an ingest-source-internal property only.
 
 ---
 
@@ -125,7 +125,7 @@ Per-source dedup discriminator. The ingest path for the listed `source_kind` val
 2. **One reserved key**: `source_kind` at the top level, a string matching §3. This is the only universally-required key when `metadata_json` is `Some`.
 3. **Nesting depth ≤ 3.** Parsers MUST NOT produce nested objects more than three levels deep below the namespace key. Keeps `JSON_EXTRACT` queries cheap and bounds the FTS5-trigger surface (logs FTS reindexes on update; deep trees blow up the trigger).
 4. **No raw message copies.** Parsers MUST NOT write `message` or `raw` back into `metadata_json` under any key. The original is already in `logs.raw`.
-5. **Bounded value sizes.** Free-form strings extracted by parsers (e.g. SWAG `path`, `user_agent`) MUST be truncated at the parser before insertion — per-parser limits live in the enrichment-framework spec §7.
+5. **Bounded value sizes.** Free-form strings extracted by parsers (e.g. SWAG `path`, `user_agent`) MUST be truncated at the parser before insertion, per-parser limits live in the enrichment-framework spec §7.
 
 Schema sketch:
 

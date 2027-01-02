@@ -4,7 +4,7 @@ created: "2026-07-30"
 updated: "2026-07-30"
 ---
 
-# Web MCP Integration -- cortex
+# Web MCP integration
 
 Browser-accessible MCP endpoints and CORS configuration.
 
@@ -15,7 +15,7 @@ origins listed in `CORTEX_ALLOWED_ORIGINS`.
 
 ## Why restricted CORS
 
-MCP CLI clients (mcporter, curl, Claude Code) are not browser-based and ignore CORS entirely. The restriction only prevents malicious webpages visited by a LAN user from silently exfiltrating the log database via a cross-origin browser `fetch()`.
+MCP CLI clients (mcporter, curl, Claude Code) are not browser-based and ignore CORS entirely. The restriction only prevents malicious webpages visited by a LAN user from silently exfiltrating the log database through a cross-origin browser `fetch()`.
 
 ## Browser access patterns
 
