@@ -5,6 +5,32 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.19.0](https://github.com/dinglebear-ai/cortex/compare/v3.18.1...v3.19.0) (2027-01-02)
+
+
+### Added
+
+* add a logo and store pictures ([#312](https://github.com/dinglebear-ai/cortex/issues/312)) ([b01f325](https://github.com/dinglebear-ai/cortex/commit/b01f3255e397c4deafc6e62fb112d56f93e87d34))
+* **cortex:** consolidate pending setup, reliability and telemetry work ([#290](https://github.com/dinglebear-ai/cortex/issues/290)) ([2cfc238](https://github.com/dinglebear-ai/cortex/commit/2cfc238b1285d43add29bec5dbeaabc1d9c523b1))
+
+
+### Fixed
+
+* **agent:** bound transcript writes so heartbeats can interleave ([#298](https://github.com/dinglebear-ai/cortex/issues/298)) ([8e531df](https://github.com/dinglebear-ai/cortex/commit/8e531df876195c54db34c90602c0ed80823bfe1c))
+* **agent:** forward new logs on container and filesystem events ([#300](https://github.com/dinglebear-ai/cortex/issues/300)) ([27ce037](https://github.com/dinglebear-ai/cortex/commit/27ce0372d6dabaf7be4e84b6ff63a6fb08145f48))
+* **agent:** keep Docker log bursts within the existing spool budget ([#299](https://github.com/dinglebear-ai/cortex/issues/299)) ([b6a6473](https://github.com/dinglebear-ai/cortex/commit/b6a64739a8456309350b1bf4e2310372306c1fa4))
+* **db:** recompute only the AI sessions that lost rows ([#310](https://github.com/dinglebear-ai/cortex/issues/310)) ([87e25eb](https://github.com/dinglebear-ai/cortex/commit/87e25eb3939205fb0cb2c6dd92e87679d2a62f8d))
+* **db:** reduce SQLite writer contention during trace repair and transcript replay ([#294](https://github.com/dinglebear-ai/cortex/issues/294)) ([648b404](https://github.com/dinglebear-ai/cortex/commit/648b404dc9e0dae3d038785d883e27abda6c67fb))
+* **db:** refresh only changed AI sessions after append-only ingest ([#301](https://github.com/dinglebear-ai/cortex/issues/301)) ([596d577](https://github.com/dinglebear-ai/cortex/commit/596d577effe56c0b3b00fc10258fffd00ba3c471))
+* **db:** release the SQLite writer between timeline catch-up pages ([#302](https://github.com/dinglebear-ai/cortex/issues/302)) ([7308245](https://github.com/dinglebear-ai/cortex/commit/7308245d167b2189ae0514b85014387e1400464a))
+* **db:** shorten session snapshots and yield WAL cleanup to live traffic ([#303](https://github.com/dinglebear-ai/cortex/issues/303)) ([550ed5f](https://github.com/dinglebear-ai/cortex/commit/550ed5f13b801c136fee03563b1e0596db5a0311))
+* **docker:** negotiate the daemon API version before ingest ([#297](https://github.com/dinglebear-ai/cortex/issues/297)) ([cd49d4f](https://github.com/dinglebear-ai/cortex/commit/cd49d4fbc1bd75a28b1cfbb1b955c8a80f5e8754))
+* **heartbeat:** preserve queue position throughout the bounded writer wait ([#305](https://github.com/dinglebear-ai/cortex/issues/305)) ([8470bf5](https://github.com/dinglebear-ai/cortex/commit/8470bf59d4dae5ee539eb5683f1c4ef81f8e83bf))
+* **heartbeat:** wait directly for the active SQLite writer ([#304](https://github.com/dinglebear-ai/cortex/issues/304)) ([70d98bc](https://github.com/dinglebear-ai/cortex/commit/70d98bc338385b86eab23ba868aa76bd8aa3d06d))
+* **ingest:** deduplicate retained transcript replays ([#308](https://github.com/dinglebear-ai/cortex/issues/308)) ([6f7fe19](https://github.com/dinglebear-ai/cortex/commit/6f7fe19774cf62524b6de62cbbbd5fed4c74edcb))
+* **storage:** defer WAL truncation when writes outpace the passive checkpoint ([#306](https://github.com/dinglebear-ai/cortex/issues/306)) ([baaeaf7](https://github.com/dinglebear-ai/cortex/commit/baaeaf731110020fc9e379d38e604631485b5aae))
+* **storage:** yield the writer every 100 rows during timeline catch-up ([#307](https://github.com/dinglebear-ai/cortex/issues/307)) ([b755104](https://github.com/dinglebear-ai/cortex/commit/b7551049f42fa09cdb47957f7dde165e33383df0))
+
 ## [3.18.1](https://github.com/dinglebear-ai/cortex/compare/v3.18.0...v3.18.1) (2026-10-01)
 
 
