@@ -305,33 +305,14 @@ jobs:
 
   deny:
     name: Dependency Check (cargo-deny)
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
     needs: [changes]
     if: ${{ needs.changes.outputs.security == 'true' }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Install Rust and kache
-        uses: ./.github/actions/setup-rust-kache
-
-      # Run cargo-deny directly rather than through
-      # EmbarkStudios/cargo-deny-action. That action is a Docker action, and on
-      # ci-pool-rust it fails building its own image ("Docker build failed with
-      # exit code 1", retried twice) — a runner-infrastructure failure that
-      # reported as a dependency-check failure and blocked every merge. The same
-      # commit passed on 2026-08-21 and failed on 2026-08-24 with no code
-      # change. install-action ships a prebuilt binary, matching how the test
-      # job provisions cargo-nextest, and removes the Docker dependency.
-      - name: Install cargo-deny
-        uses: taiki-e/install-action@43aecc8d72668fbcfe75c31400bc4f890f1c5853 # v2
-        with:
-          tool: cargo-deny
-
-      # --all-features is a GLOBAL flag and must precede the subcommand;
-      # `cargo deny check --all-features` is rejected by cargo-deny 0.20+.
-      - name: Run cargo-deny
-        run: cargo deny --all-features check
+    permissions:
+      contents: read
+    uses: dinglebear-ai/workflows/.github/workflows/rust-security.yml@c6897f6b5922d37dbb608919ecdf000f53653f64
+    with:
+      runner-labels-json: '"ubuntu-24.04"'
+      command: cargo deny --all-features check
 
   mcp-integration:
     name: Live PR Smoke
@@ -513,26 +494,23 @@ jobs:
 
   npm:
     name: npm launcher
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
     needs: [changes]
     if: ${{ needs.changes.outputs.release == 'true' || needs.changes.outputs.workflow == 'true' || needs.changes.outputs.docs == 'true' || needs.changes.outputs.web == 'true' }}
-    env:
-      NPM_CONFIG_CACHE: ${{ github.workspace }}/.npm-cache
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
-        with:
-          node-version: 22
-      - name: Test npm launcher
-        run: npm test --prefix packages/cortex-rmcp
-      - name: Verify browser request ownership
-        run: node --test tests/web/request-races.test.cjs
-      - name: Verify review failure-path regressions
-        run: |
-          python3 tests/live/selftest/review-regressions.py
-          bash tests/live/phases/mutation/selftest.sh
-      - name: Check npm launcher syntax
-        run: npm run check --prefix packages/cortex-rmcp
-      - name: Dry-run npm package
-        run: npm pack --dry-run --json ./packages/cortex-rmcp
+    permissions:
+      contents: read
+    uses: dinglebear-ai/workflows/.github/workflows/fast-node.yml@c6897f6b5922d37dbb608919ecdf000f53653f64
+    with:
+      enable-cache: false
+      install-command: "true"
+      audit-command: ""
+      lint-command: ""
+      typecheck-command: ""
+      test-command: |
+        npm test --prefix packages/cortex-rmcp
+        node --test tests/web/request-races.test.cjs
+        python3 tests/live/selftest/review-regressions.py
+        bash tests/live/phases/mutation/selftest.sh
+      contract-command: |
+        npm run check --prefix packages/cortex-rmcp
+        npm pack --dry-run --json ./packages/cortex-rmcp
+      runner-labels-json: '"ubuntu-24.04"'
